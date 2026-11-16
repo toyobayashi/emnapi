@@ -504,13 +504,13 @@ export function napi_create_buffer_copy (
     }
     from64('length')
     from64('data')
-    // #if !MEMORY64
-    length = length >>> 0
-    // #else
-    if (!(length >= 0)) {
-      throw new RangeError('Memory out of range')
+    if (constexpr('!MEMORY64')) {
+      length = length >>> 0
+    } else {
+      if (!(length >= 0)) {
+        throw new RangeError('Memory out of range')
+      }
     }
-    // #endif
     let heap: Uint8Array | undefined
     if (length > 0) {
       $CHECK_ARG!(envObject, data)
