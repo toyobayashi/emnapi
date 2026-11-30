@@ -357,6 +357,7 @@ target_compile_definitions("dataview" PRIVATE "NAPI_EXPERIMENTAL" "NODE_API_EXPE
 add_test("date" "./date/binding.c" OFF)
 add_test("error" "./error/binding.c" OFF)
 add_test("exception" "./exception/binding.c" OFF)
+add_test("init_exception" "./init_exception/binding.c" OFF)
 add_test("ref_finalizer" "./ref_finalizer/binding.c" OFF)
 add_test("ref" "./ref/binding.c" OFF)
 add_test("ref_double_free" "./ref_double_free/binding.c" OFF)
