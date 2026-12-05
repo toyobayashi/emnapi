@@ -67,6 +67,10 @@ export var emnapiAWST = {
         return id
       },
       reuse: function (id: number) {
+        if (idGen.listHead >= 1024 && idGen.listHead * 2 >= idGen.list.length) {
+          idGen.list.splice(0, idGen.listHead)
+          idGen.listHead = 0
+        }
         idGen.list.push(id)
       }
     }
