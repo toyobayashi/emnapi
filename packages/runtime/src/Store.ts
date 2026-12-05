@@ -46,6 +46,10 @@ export class CountIdReuseAllocator extends CountIdAllocator implements IdAllocat
   }
 
   public override release (id: number): void {
+    if (this._freeListHead >= 1024 && this._freeListHead * 2 >= this._freeList.length) {
+      this._freeList.splice(0, this._freeListHead)
+      this._freeListHead = 0
+    }
     this._freeList.push(id)
   }
 
