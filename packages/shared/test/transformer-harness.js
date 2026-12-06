@@ -2,26 +2,25 @@ import { API, ModuleKind } from 'typescript/sync'
 import * as ts from 'typescript/ast'
 import { serverFS } from 'typescript/fs'
 import path from 'node:path'
-import { createLegacyFactory, findPrintedSnippet, normalizeSyntheticRanges } from '@emnapi/shared/transformer-compat'
+import { createLegacyFactory, findPrintedSnippet, getSyntheticComments, normalizeSyntheticRanges } from '@emnapi/shared/transformer-compat'
 
 function printFile (api, sourceFile) {
   normalizeSyntheticRanges(sourceFile)
-  const comments = []
+  const annotations = []
   const visit = (node, parent) => {
-    const annotations = node.__ts7SyntheticComments
-    if (annotations?.length) {
+    const nodeComments = getSyntheticComments(node)
+    if (nodeComments?.length) {
       const snippet = api.printer.printNode(node)
-      if (snippet) comments.push({ node, parent, snippet, parentSnippet: parent ? api.printer.printNode(parent) : undefined, annotations })
+      if (snippet) annotations.push({ snippet, parentSnippet: parent ? api.printer.printNode(parent) : undefined, comments: nodeComments })
     }
-    ts.visitEachChild(node, child => visit(child, node))
-    return node
+    node.forEachChild(child => visit(child, node))
   }
-  visit(sourceFile, undefined)
+  visit(sourceFile)
 
   let code = api.printer.printFile(sourceFile)
   const offsets = new Map()
   const insertions = []
-  for (const { snippet, parentSnippet, annotations } of comments) {
+  for (const { snippet, parentSnippet, comments } of annotations) {
     const context = parentSnippet ?? snippet
     const from = offsets.get(context) ?? 0
     let at = findPrintedSnippet(code, context, from)
@@ -31,7 +30,7 @@ function printFile (api, sourceFile) {
     if (childOffset === -1) continue
     at += childOffset
     offsets.set(context, at + Math.max(1, context.length))
-    for (const comment of annotations) {
+    for (const comment of comments) {
       insertions.push({
         at: comment.leading ? at : at + snippet.length,
         text: comment.kind === ts.SyntaxKind.SingleLineCommentTrivia
@@ -71,15 +70,13 @@ export function emitWithTransformer ({ rootFiles, compilerOptions, sourceFileNam
   let outputProgram
   try {
     sourceProgram = api.createProgram(rootFiles, compilerOptions)
-    Object.defineProperty(sourceProgram, '__emnapiCreateSourceFile', {
-      value (fileName, text, options) {
-        const retained = api.createSourceFile(fileName, text, options)
-        retainedSourceFiles.push(retained)
-        return retained.sourceFile
-      }
-    })
+    const createSourceFile = (fileName, text, options) => {
+      const retained = api.createSourceFile(fileName, text, options)
+      retainedSourceFiles.push(retained)
+      return retained.sourceFile
+    }
 
-    const transform = transformerFactory(sourceProgram, transformerOptions)({ factory: createLegacyFactory() })
+    const transform = transformerFactory(sourceProgram, transformerOptions)({ factory: createLegacyFactory(), createSourceFile })
     for (const fileName of rootFiles) {
       if (/\.d\.(?:ts|mts|cts)$/i.test(fileName)) continue
       const sourceFile = sourceProgram.getSourceFile(fileName)

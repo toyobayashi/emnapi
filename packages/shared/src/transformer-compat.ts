@@ -1,10 +1,14 @@
 import type { Node, NodeArray } from 'typescript/ast'
-import type { Program, Checker, Symbol, Type } from 'typescript/sync'
+import type { CreateSourceFileOptions, Program, Checker, Symbol, Type } from 'typescript/sync'
 import { factory, NodeFlags, SyntaxKind, TokenFlags } from 'typescript/ast'
 import * as tsAst from 'typescript/ast'
 
 export type NodeFactory = any
-export type TransformationContext = { factory: NodeFactory }
+export type TransformationContext = {
+  factory: NodeFactory
+  // TypeScript 7 exposes parsing on API rather than Program; pass the API parser explicitly.
+  createSourceFile?: (fileName: string, sourceText: string, options?: CreateSourceFileOptions) => tsAst.SourceFile
+}
 export type VisitResult<T extends Node | undefined = Node | undefined> = T | readonly Exclude<T, undefined>[] | undefined
 export type Visitor = (node: Node) => VisitResult
 export type SourceTransformer = (sourceFile: tsAst.SourceFile) => tsAst.SourceFile
@@ -20,6 +24,16 @@ export interface SyntheticComment {
   leading: boolean
   hasTrailingNewLine: boolean
   [key: string]: unknown
+}
+
+const syntheticCommentsByNode = new WeakMap<Node, SyntheticComment[]>()
+
+export function getSyntheticComments (node: Node): SyntheticComment[] | undefined {
+  return syntheticCommentsByNode.get(node)
+}
+
+export function setSyntheticComments (node: Node, comments: SyntheticComment[]): void {
+  syntheticCommentsByNode.set(node, comments)
 }
 
 export function normalizeSyntheticRanges (sourceFile: tsAst.SourceFile): void {
@@ -72,18 +86,11 @@ export function findPrintedSnippet (code: string, snippet: string, from = 0): nu
 }
 
 export function setOriginalNode<T extends Node> (node: T, original: Node): T {
-  Object.defineProperty(node, '__ts7OriginalNode', { value: original, configurable: true })
-  return node
+  return tsAst.setOriginalNode(node, original)
 }
 
 export function getOriginalNode (node: Node): Node {
-  let original = node
-  let next = (original as any).__ts7OriginalNode as Node | undefined
-  while (next && next !== original) {
-    original = next
-    next = (original as any).__ts7OriginalNode as Node | undefined
-  }
-  return original
+  return tsAst.getOriginalNode(node)
 }
 
 export function sameSymbol (left: Symbol | undefined, right: Symbol | undefined): boolean {
@@ -155,23 +162,20 @@ export function preserveTextRange<T> (updated: T, original: Node): T {
 }
 
 export function preserveSyntheticComments<T> (updated: T, original: Node): T {
-  const comments = (original as any).__ts7SyntheticComments as SyntheticComment[] | undefined
+  const comments = getSyntheticComments(original)
   if (!comments?.length) return updated
 
   const nodes = Array.isArray(updated) ? updated.slice(0, 1) : [updated]
   for (const node of nodes as any[]) {
     if (!node || node === original) continue
-    const existing: SyntheticComment[] = node.__ts7SyntheticComments ?? []
+    const existing = getSyntheticComments(node) ?? []
     const additions = comments.filter(comment => !existing.some(item => (
       item.kind === comment.kind &&
       item.leading === comment.leading &&
       item.text === comment.text
     )))
     if (additions.length > 0) {
-      Object.defineProperty(node, '__ts7SyntheticComments', {
-        value: [...existing, ...additions],
-        configurable: true
-      })
+      setSyntheticComments(node, [...existing, ...additions])
     }
   }
   return updated
@@ -233,9 +237,9 @@ export function addSyntheticComment<T extends Node> (
   hasTrailingNewLine = false,
   metadata: Record<string, unknown> = {}
 ): T {
-  const comments: SyntheticComment[] = (node as any).__ts7SyntheticComments ?? []
+  const comments: SyntheticComment[] = getSyntheticComments(node) ?? []
   comments.push({ kind, text, leading, hasTrailingNewLine, ...metadata })
-  Object.defineProperty(node, '__ts7SyntheticComments', { value: comments, configurable: true })
+  setSyntheticComments(node, comments)
   return node
 }
 
@@ -244,19 +248,12 @@ export function addSyntheticTrailingComment<T extends Node> (node: T, kind: numb
 }
 
 export function createSyntheticCommentStore () {
-  const commentsByNode = new WeakMap<object, SyntheticComment[]>()
-
   function get (node: Node): SyntheticComment[] | undefined {
-    return (node as any).__ts7SyntheticComments ?? commentsByNode.get(node)
+    return getSyntheticComments(node)
   }
 
   function set (node: Node, comments: SyntheticComment[]): void {
-    commentsByNode.set(node, comments)
-    try {
-      Object.defineProperty(node, '__ts7SyntheticComments', { value: comments, configurable: true })
-    } catch {
-      // Remote AST nodes keep their comment metadata in the weak map.
-    }
+    setSyntheticComments(node, comments)
   }
 
   function add<T extends Node> (

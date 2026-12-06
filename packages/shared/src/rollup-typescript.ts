@@ -2,12 +2,13 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { InputOption, Plugin, SourceMapInput } from 'rollup'
 import { API, EmitOnly, ModuleKind } from 'typescript/sync'
-import type { CreateSourceFileOptions, Program, RawCompilerOptions, Snapshot } from 'typescript/sync'
+import type { Program, RawCompilerOptions, Snapshot } from 'typescript/sync'
 import * as ts from 'typescript/ast'
 import { serverFS } from 'typescript/fs'
 import type { FileSystemCallbacks } from 'typescript/fs'
 import {
   createLegacyFactory,
+  getSyntheticComments,
   findPrintedSnippet,
   normalizeSyntheticRanges,
   type TransformationContext,
@@ -94,7 +95,7 @@ function printTransformedFile (api: API, sourceFile: ts.SourceFile): string {
   normalizeSyntheticRanges(sourceFile)
   const annotations: Array<{ snippet: string; parentSnippet?: string; comments: any[] }> = []
   const visit = (node: ts.Node, parent?: ts.Node): void => {
-    const comments = (node as any).__ts7SyntheticComments
+    const comments = getSyntheticComments(node)
     if (comments?.length) {
       const snippet = api.printer.printNode(node)
       const parentSnippet = parent ? api.printer.printNode(parent) : undefined
@@ -176,9 +177,10 @@ function createSnapshotProgram (
 function applyTransformers (
   sourceFile: ts.SourceFile,
   program: Program,
-  transformers: TransformerEntry[]
+  transformers: TransformerEntry[],
+  createSourceFile: TransformationContext['createSourceFile']
 ): ts.SourceFile {
-  const context: TransformationContext = { factory: createLegacyFactory() }
+  const context: TransformationContext = { factory: createLegacyFactory(), createSourceFile }
   let result = sourceFile
   for (const entry of transformers) {
     const factory = typeof entry === 'function' ? entry(program) : entry.factory(program)
@@ -224,19 +226,17 @@ export function rollupTypescript (options: RollupTypescriptOptions = {}): Plugin
       const original = createSnapshotProgram(api, tsconfigPath, options.compilerOptions, inputFiles)
       parsed = original.parsed
       originalSnapshot = original.snapshot
-      Object.defineProperty(original.program, '__emnapiCreateSourceFile', {
-        value (fileName: string, sourceText: string, sourceOptions?: CreateSourceFileOptions) {
-          const retained = api!.createSourceFile(fileName, sourceText, sourceOptions)
-          retainedSourceFiles.push(retained)
-          return retained.sourceFile
-        }
-      })
+      const createSourceFile: TransformationContext['createSourceFile'] = (fileName, sourceText, sourceOptions) => {
+        const retained = api!.createSourceFile(fileName, sourceText, sourceOptions)
+        retainedSourceFiles.push(retained)
+        return retained.sourceFile
+      }
 
       for (const fileName of original.program.getSourceFileNames()) {
         if (!isTypeScriptSource(fileName) || fileName.split(path.sep).includes('node_modules')) continue
         const sourceFile = original.program.getSourceFile(fileName)
         if (!sourceFile || sourceFile.isDeclarationFile) continue
-        const transformed = applyTransformers(sourceFile, original.program, options.transformers?.before ?? [])
+        const transformed = applyTransformers(sourceFile, original.program, options.transformers?.before ?? [], createSourceFile)
         const code = printTransformedFile(api, transformed)
         transformedFiles.set(canonicalPath(fileName), code)
         this.addWatchFile(fileName)

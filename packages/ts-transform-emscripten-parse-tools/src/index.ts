@@ -31,8 +31,8 @@ function cloneNode<T extends Node> (node: T, _factory?: NodeFactory): T {
   return ts.getSynthesizedDeepClone(node)
 }
 
-function createSourceFile (program: Program, fileName: string, sourceText: string, scriptKind: number): SourceFile {
-  const parse = (program as any).__emnapiCreateSourceFile
+function createSourceFile (context: TransformationContext, fileName: string, sourceText: string, scriptKind: number): SourceFile {
+  const parse = context.createSourceFile
   if (typeof parse !== 'function') throw new Error('The TypeScript 7 compiler plugin did not provide a source file parser')
   return parse(fileName, sourceText, { scriptKind })
 }
@@ -135,7 +135,7 @@ function getDataViewSetMethod (defines: Record<string, any>, type: Type): string
   }
 }
 
-function parseExpression (input: string, program: Program, factory?: NodeFactory): Expression {
+function parseExpression (input: string, program: Program, factory: NodeFactory | undefined, context: TransformationContext): Expression {
   let expressions = parsedExpressionsByProgram.get(program)
   if (!expressions) {
     expressions = new Map()
@@ -143,19 +143,19 @@ function parseExpression (input: string, program: Program, factory?: NodeFactory
   }
   let expression = expressions.get(input)
   if (!expression) {
-    const sourceFile = createSourceFile(program, '/emnapiExpression.ts', input, ts.ScriptKind.TS)
+    const sourceFile = createSourceFile(context, '/emnapiExpression.ts', input, ts.ScriptKind.TS)
     expression = (sourceFile.statements[0] as ExpressionStatement).expression
     expressions.set(input, expression)
   }
   return cloneNode(expression, factory)
 }
 
-function byteOffsetParameter (factory: NodeFactory, defines: Record<string, any>, param: Expression, checker: TypeChecker, program: Program): NumericLiteral | Expression {
+function byteOffsetParameter (factory: NodeFactory, defines: Record<string, any>, param: Expression, checker: TypeChecker, program: Program, context: TransformationContext): NumericLiteral | Expression {
   if (ts.isNumericLiteral(param)) {
     return factory.createNumericLiteral(param.text)
   }
   if (ts.isStringLiteral(param)) {
-    return parseExpression(param.text, program, factory)
+    return parseExpression(param.text, program, factory, context)
   }
   if (ts.isIdentifier(param)) {
     if (param.text === 'POINTER_SIZE') {
@@ -169,7 +169,7 @@ function byteOffsetParameter (factory: NodeFactory, defines: Record<string, any>
       if (!ts.isStringLiteral(left)) throw new Error('left must be string literal')
       if (!ts.isIdentifier(right)) throw new Error('right must be identifier')
       if (right.text !== 'POINTER_SIZE') throw new Error('right.text !== "POINTER_SIZE"')
-      return parseExpression(`${left.text as string}${defines.MEMORY64 ? '8' : '4'}`, program, factory)
+      return parseExpression(`${left.text as string}${defines.MEMORY64 ? '8' : '4'}`, program, factory, context)
     }
     if (param.operatorToken.kind === ts.SyntaxKind.AsteriskToken) {
       const left = param.left
@@ -347,7 +347,7 @@ class Transform {
         }
         if (ts.isStringLiteral(arr[3])) {
           const factory = this.ctx.factory
-          const source = createSourceFile(this.program, '/emnapiDefineVar_' + (arr[0] as StringLiteral).text + '.js', (arr[3] as StringLiteral).text, ts.ScriptKind.JS)
+          const source = createSourceFile(this.ctx, '/emnapiDefineVar_' + (arr[0] as StringLiteral).text + '.js', (arr[3] as StringLiteral).text, ts.ScriptKind.JS)
           arr[3] = factory.createFunctionExpression(
             undefined,
             undefined,
@@ -414,11 +414,11 @@ class Transform {
       undefined,
       [
         ((ts.isNumericLiteral(argv1) || ts.isStringLiteral(argv1)) && argv1.text === '0')
-          ? parseExpression(argv0.text, this.program, this.ctx.factory)
+          ? parseExpression(argv0.text, this.program, this.ctx.factory, this.ctx)
           : (this.ctx.factory.createBinaryExpression(
-              parseExpression(argv0.text, this.program, this.ctx.factory),
+              parseExpression(argv0.text, this.program, this.ctx.factory, this.ctx),
               this.ctx.factory.createToken(ts.SyntaxKind.PlusToken),
-              byteOffsetParameter(this.ctx.factory, this.defines, argv1, this.typeChecker, this.program)
+              byteOffsetParameter(this.ctx.factory, this.defines, argv1, this.typeChecker, this.program, this.ctx)
             )),
         this.ctx.factory.createTrue()
       ]
@@ -465,19 +465,19 @@ class Transform {
       undefined,
       [
         ((ts.isNumericLiteral(argv1) || ts.isStringLiteral(argv1)) && argv1.text === '0')
-          ? parseExpression(argv0.text, this.program, this.ctx.factory)
+          ? parseExpression(argv0.text, this.program, this.ctx.factory, this.ctx)
           : (this.ctx.factory.createBinaryExpression(
-              parseExpression(argv0.text, this.program, this.ctx.factory),
+              parseExpression(argv0.text, this.program, this.ctx.factory, this.ctx),
               this.ctx.factory.createToken(ts.SyntaxKind.PlusToken),
-              byteOffsetParameter(this.ctx.factory, this.defines, argv1, this.typeChecker, this.program)
+              byteOffsetParameter(this.ctx.factory, this.defines, argv1, this.typeChecker, this.program, this.ctx)
             )),
         methodName === 'setBigInt64' || methodName === 'setBigUint64'
           ? (this.ctx.factory.createCallExpression(
               this.ctx.factory.createIdentifier('BigInt'),
               undefined,
-              [parseExpression(argv2.text, this.program, this.ctx.factory)]
+              [parseExpression(argv2.text, this.program, this.ctx.factory, this.ctx)]
             ))
-          : parseExpression(argv2.text, this.program, this.ctx.factory),
+          : parseExpression(argv2.text, this.program, this.ctx.factory, this.ctx),
         this.ctx.factory.createTrue()
       ]
     )
@@ -499,7 +499,7 @@ class Transform {
         this.ctx.factory.createCallExpression(
           this.ctx.factory.createIdentifier(this.defines.MEMORY64 ? 'BigInt' : 'Number'),
           undefined,
-          [parseExpression(argv1.text, this.program, this.ctx.factory)]
+          [parseExpression(argv1.text, this.program, this.ctx.factory, this.ctx)]
         )
       ]
     )
@@ -529,9 +529,9 @@ class Transform {
           ? (this.ctx.factory.createCallExpression(
               this.ctx.factory.createIdentifier('Number'),
               undefined,
-              [parseExpression(argv1.text, this.program, this.ctx.factory)]
+              [parseExpression(argv1.text, this.program, this.ctx.factory, this.ctx)]
             ))
-          : parseExpression(argv1.text, this.program, this.ctx.factory)
+          : parseExpression(argv1.text, this.program, this.ctx.factory, this.ctx)
       ]
     ))
   }

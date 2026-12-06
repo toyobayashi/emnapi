@@ -24,11 +24,13 @@ import {
   addSyntheticTrailingComment,
   createTsCompat,
   getConstantValue,
+  getSyntheticComments,
   getOriginalNode,
   getSymbolAtLocation,
   getTypeAtLocation,
   preserveNodeMetadata,
   resolveDeclaration,
+  setSyntheticComments,
   setOriginalNode,
   visitNodeArray,
   type VisitResult,
@@ -44,7 +46,7 @@ function retainOriginalNode (updated: any, original: Node): any {
   }
   preserveNodeMetadata(updated, original)
   if (updated && updated !== original) {
-    if (!(updated as any).__ts7OriginalNode) setOriginalNode(updated, sourceNode)
+    if (getOriginalNode(updated) === updated) setOriginalNode(updated, sourceNode)
   }
   return updated
 }
@@ -82,7 +84,7 @@ const ts = createTsCompat({
 function cloneNode<T extends Node> (node: T): T {
   const clone = ts.getSynthesizedDeepClone(node)
   const attachOriginalNodes = (original: Node, copied: Node): void => {
-    Object.defineProperty(copied, '__ts7OriginalNode', { value: getOriginalNode(original), configurable: true })
+    setOriginalNode(copied, getOriginalNode(original))
     preserveLeadingStatementComments(original, copied)
     const originalChildren: Node[] = []
     const copiedChildren: Node[] = []
@@ -113,15 +115,12 @@ function preserveLeadingStatementComments (original: Node, copied: Node): void {
     leading: true,
     hasTrailingNewLine: comment.startsWith('//')
   }))
-  const existing = (copied as any).__ts7SyntheticComments ?? []
+  const existing = getSyntheticComments(copied) ?? []
   const additions = annotations.filter(comment => !existing.some((item: any) => (
     item.kind === comment.kind && item.text === comment.text && item.leading
   )))
   if (additions.length > 0) {
-    Object.defineProperty(copied, '__ts7SyntheticComments', {
-      value: [...existing, ...additions],
-      configurable: true
-    })
+    setSyntheticComments(copied, [...existing, ...additions])
   }
 }
 
@@ -575,9 +574,9 @@ function resetForeignSourceRanges (sourceFile: SourceFile, destinationFileName: 
   }
 
   const visit = (node: Node, inheritedForeign: boolean): void => {
-    const original = (node as any).__ts7OriginalNode as Node | undefined
+    const original = getOriginalNode(node)
     let foreign = inheritedForeign
-    if (original) {
+    if (original !== node) {
       try {
         foreign = original.getSourceFile().fileName !== destinationFileName
       } catch {}
