@@ -9,7 +9,6 @@ import type {
 import type { Program, Checker as TypeChecker } from 'typescript/sync'
 import {
   createTsCompat,
-  preserveTextRange,
   visitNodeArray,
   type TransformationContext,
   type VisitResult,
@@ -154,16 +153,16 @@ class Transformer {
 
   private visitor (node: Node): VisitResult<Node | undefined> {
     if (ts.isSourceFile(node)) {
-      return preserveTextRange(this.context.factory.updateSourceFile(node, this.visitStatementList(node.statements)), node)
+      return this.context.factory.updateSourceFile(node, this.visitStatementList(node.statements))
     }
     if (ts.isBlock(node)) {
-      return preserveTextRange(this.context.factory.updateBlock(node, this.visitStatementList(node.statements)), node)
+      return this.context.factory.updateBlock(node, this.visitStatementList(node.statements))
     }
     if (ts.isCaseClause(node)) {
-      return preserveTextRange(this.context.factory.updateCaseClause(node, node.expression, this.visitStatementList(node.statements)), node)
+      return this.context.factory.updateCaseClause(node, node.expression, this.visitStatementList(node.statements))
     }
     if (ts.isDefaultClause(node)) {
-      return preserveTextRange(this.context.factory.updateDefaultClause(node, this.visitStatementList(node.statements)), node)
+      return this.context.factory.updateDefaultClause(node, this.visitStatementList(node.statements))
     }
     if (ts.isIfStatement(node) && this.isConstexprCall(node.expression)) {
       return this.context.factory.createBlock(this.transformConstexprIf(node), true)

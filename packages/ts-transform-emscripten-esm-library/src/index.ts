@@ -22,6 +22,7 @@ import {
   createTsCompat,
   normalizeSyntheticRanges,
   preserveNodeMetadata,
+  preserveTextRange,
   setOriginalNode,
   resolveDeclaration,
   type TransformationContext,
@@ -382,8 +383,7 @@ class Transformer {
 
     wrap.replaceNode = ts.visitNode(decl, renameVisitor)!
     if (wrap.replaceNode !== decl && wrap.replaceNode.pos < 0) {
-      ;(wrap.replaceNode as any).pos = decl.pos
-      ;(wrap.replaceNode as any).end = decl.end
+      preserveTextRange(wrap.replaceNode, decl)
     }
   }
 
