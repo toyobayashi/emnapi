@@ -308,8 +308,6 @@ export function createLegacyFactory (baseFactory = factory): any {
           return (node: any, modifiers: any, _isTypeOnly: boolean, exportClause: any, moduleSpecifier: any, attributes: any) => call([node, modifiers, exportClause, moduleSpecifier, attributes])
         case 'updateSourceFile':
           return (node: any, statements: any) => call([node, statements, node.endOfFileToken])
-        case 'updateDefaultClause':
-          return (node: any, statements: any) => call([node, node.expression, statements])
         default:
           return (...args: any[]) => call(args)
       }

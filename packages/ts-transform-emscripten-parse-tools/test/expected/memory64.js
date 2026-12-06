@@ -11,22 +11,26 @@ export function exerciseParseTools(argc, argv, argVal, cbinfoValue, words, wordI
     const argcValue = GET_HEAP_DATA_VIEW().getBigUint64(argc, true);
     argcValue = Number(argcValue);
     const argValue = GET_HEAP_DATA_VIEW().getBigUint64(argv
-        + i * 8, true);
+        +
+            i * 8, true);
     const firstArg = GET_HEAP_DATA_VIEW().getBigUint64(argv
         + 8, true);
     GET_HEAP_DATA_VIEW().setBigUint64(argv
-        + i * 8, BigInt(argVal), true);
+        +
+            i * 8, BigInt(argVal), true);
     GET_HEAP_DATA_VIEW().setBigUint64(argc, BigInt(cbinfoValue.args.length), true);
     const low = GET_HEAP_DATA_VIEW().getUint32(words
-        + wordIndex * 8, true);
+        +
+            wordIndex * 8, true);
     const high = GET_HEAP_DATA_VIEW().getUint32(words
-        + (wordIndex * 8
-            + 4), true);
+        +
+            (wordIndex * 8 + 4), true);
     GET_HEAP_DATA_VIEW().setUint32(words
-        + i * 8, low, true);
+        +
+            i * 8, low, true);
     GET_HEAP_DATA_VIEW().setUint32(words
-        + (i * 8
-            + 4), high, true);
+        +
+            (i * 8 + 4), high, true);
     const attributes = GET_HEAP_DATA_VIEW().getBigInt64(propPtr
         + 48, true);
     const dataPointer = GET_HEAP_DATA_VIEW().getBigUint64(propPtr
@@ -40,14 +44,17 @@ export function exerciseParseTools(argc, argv, argVal, cbinfoValue, words, wordI
     GET_HEAP_DATA_VIEW().setBigUint64(metaPtr
         + 8, BigInt(external_data), true);
     GET_HEAP_DATA_VIEW().setBigUint64(tsfn
-        + emnapiTSFN.offset.
-            thread_count, BigInt(initial_thread_count), true);
+        +
+            emnapiTSFN.offset.
+                thread_count, BigInt(initial_thread_count), true);
     const resource = GET_HEAP_DATA_VIEW().getBigUint64(work
-        + emnapiAWMT.offset.
-            resource, true);
+        +
+            emnapiAWMT.offset.
+                resource, true);
     GET_HEAP_DATA_VIEW().setBigUint64(aw
-        + emnapiAWMT.offset.
-            env, BigInt(env), true);
+        +
+            emnapiAWMT.offset.
+                env, BigInt(env), true);
     (wasmTable.get(Number(execute)))(env, data);
     const getter = getter_wrap ? (wasmTable.get(Number(getter_wrap))) : undefined;
     const allocation = _malloc(BigInt(capacity));

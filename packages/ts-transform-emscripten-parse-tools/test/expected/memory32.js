@@ -11,22 +11,26 @@ export function exerciseParseTools(argc, argv, argVal, cbinfoValue, words, wordI
     const argcValue = GET_HEAP_DATA_VIEW().getUint32(argc, true);
     argcValue >>>= 0;
     const argValue = GET_HEAP_DATA_VIEW().getUint32(argv
-        + i * 4, true);
+        +
+            i * 4, true);
     const firstArg = GET_HEAP_DATA_VIEW().getUint32(argv
         + 4, true);
     GET_HEAP_DATA_VIEW().setUint32(argv
-        + i * 4, argVal, true);
+        +
+            i * 4, argVal, true);
     GET_HEAP_DATA_VIEW().setUint32(argc, cbinfoValue.args.length, true);
     const low = GET_HEAP_DATA_VIEW().getUint32(words
-        + wordIndex * 8, true);
+        +
+            wordIndex * 8, true);
     const high = GET_HEAP_DATA_VIEW().getUint32(words
-        + (wordIndex * 8
-            + 4), true);
+        +
+            (wordIndex * 8 + 4), true);
     GET_HEAP_DATA_VIEW().setUint32(words
-        + i * 8, low, true);
+        +
+            i * 8, low, true);
     GET_HEAP_DATA_VIEW().setUint32(words
-        + (i * 8
-            + 4), high, true);
+        +
+            (i * 8 + 4), high, true);
     const attributes = GET_HEAP_DATA_VIEW().getInt32(propPtr
         + 24, true);
     const dataPointer = GET_HEAP_DATA_VIEW().getUint32(propPtr
@@ -40,14 +44,17 @@ export function exerciseParseTools(argc, argv, argVal, cbinfoValue, words, wordI
     GET_HEAP_DATA_VIEW().setUint32(metaPtr
         + 4, external_data, true);
     GET_HEAP_DATA_VIEW().setUint32(tsfn
-        + emnapiTSFN.offset.
-            thread_count, initial_thread_count, true);
+        +
+            emnapiTSFN.offset.
+                thread_count, initial_thread_count, true);
     const resource = GET_HEAP_DATA_VIEW().getUint32(work
-        + emnapiAWMT.offset.
-            resource, true);
+        +
+            emnapiAWMT.offset.
+                resource, true);
     GET_HEAP_DATA_VIEW().setUint32(aw
-        + emnapiAWMT.offset.
-            env, env, true);
+        +
+            emnapiAWMT.offset.
+                env, env, true);
     (wasmTable.get(execute))(env, data);
     const getter = getter_wrap ? (wasmTable.get(getter_wrap)) : undefined;
     const allocation = _malloc(capacity);

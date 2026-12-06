@@ -72,7 +72,7 @@ const ts = createTsCompat({
       return retainOriginalNode(ts.factory.updateCaseClause(node, node.expression, visitStatements(node.statements) as any), node) as T
     }
     if (ts.isDefaultClause(node)) {
-      return retainOriginalNode(ts.factory.updateDefaultClause(node, node.expression, visitStatements(node.statements) as any), node) as T
+      return retainOriginalNode(ts.factory.updateDefaultClause(node, visitStatements(node.statements) as any), node) as T
     }
     const visitChild: tsAst.Visitor = child => retainOriginalNode(visitor(child), child)
     return retainOriginalNode(tsAst.visitEachChild(node, visitChild), node) as T

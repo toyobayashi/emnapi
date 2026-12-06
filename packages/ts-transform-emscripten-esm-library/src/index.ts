@@ -20,7 +20,6 @@ import {
   createLegacyFactory,
   createSyntheticCommentStore,
   createTsCompat,
-  findPrintedSnippet,
   normalizeSyntheticRanges,
   preserveNodeMetadata,
   setOriginalNode,
@@ -82,83 +81,27 @@ function stripJavaScriptTypes (sourceFile: SourceFile): SourceFile {
 
 function printWithParseToolsComments (api: API, sourceFile: SourceFile): string {
   normalizeSyntheticRanges(sourceFile)
-  const annotations: Array<{ snippet: string; parentSnippet?: string; comments: any[] }> = []
-  const visit = (node: Node, parent?: Node): Node => {
+  const emitContext = api.printer.createEmitContext()
+  const visit = (node: Node): Node => {
     const comments = getSyntheticComments(node)
     if (comments?.length) {
-      const snippet = api.printer.printNode(node)
-      const parentSnippet = parent ? api.printer.printNode(parent) : undefined
-      if (snippet) annotations.push({ snippet, parentSnippet, comments })
+      for (const comment of comments) {
+        if (comment.leading) {
+          emitContext.addSyntheticLeadingComment(node, comment.kind, comment.text, comment.hasTrailingNewLine, false)
+        } else {
+          emitContext.addSyntheticTrailingComment(node, comment.kind, comment.text, comment.hasTrailingNewLine, false)
+        }
+      }
     }
     tsAst.visitEachChild(node, child => {
-      visit(child, node)
+      visit(child)
       return child
     })
     return node
   }
   visit(sourceFile)
 
-  let output = api.printer.printFile(sourceFile)
-  const offsets = new Map<string, number>()
-  const insertions: Array<{ at: number; text: string }> = []
-  for (const annotation of annotations) {
-    const parseToolsAnchor = annotation.comments.find(comment => comment.parseTools)?.parseTools
-    const useParent = parseToolsAnchor === 'context' && Boolean(annotation.parentSnippet)
-    const context = useParent ? annotation.parentSnippet! : annotation.snippet
-    let snippetLength = annotation.snippet.length
-    let startAt = offsets.get(context) ?? 0
-    let at = findPrintedSnippet(output, context, startAt)
-    if (at === -1) at = findPrintedSnippet(output, context, 0)
-    if (at === -1) {
-      const match = findPrintedSnippetIgnoringComments(output, context, startAt)
-      if (match) {
-        at = match.index
-        if (!useParent) snippetLength = match.length
-      }
-    }
-    if (at === -1) {
-      const match = findPrintedSnippetIgnoringComments(output, context, 0)
-      if (match) {
-        at = match.index
-        if (!useParent) snippetLength = match.length
-      }
-    }
-    if (at === -1) continue
-    if (useParent) {
-      const childAt = findPrintedSnippet(context, annotation.snippet, 0)
-      if (childAt === -1) continue
-      at += childAt
-    }
-    offsets.set(context, at + Math.max(1, context.length))
-    for (const comment of annotation.comments) {
-      const text = comment.kind === ts.SyntaxKind.SingleLineCommentTrivia
-        ? `//${comment.text}${comment.hasTrailingNewLine ? '\n' : ''}`
-        : `/*${comment.text}*/`
-      insertions.push({ at: comment.leading ? at : at + snippetLength, text })
-    }
-  }
-  insertions.sort((a, b) => b.at - a.at)
-  for (const insertion of insertions) {
-    output = output.slice(0, insertion.at) + insertion.text + output.slice(insertion.at)
-  }
-  return output
-}
-
-function findPrintedSnippetIgnoringComments (code: string, snippet: string, from: number): { index: number; length: number } | undefined {
-  const tokens = snippet.match(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|[A-Za-z_$][\w$]*|\d+(?:\.\d+)?|===|!==|=>|\?\?|\.\.\.|[^\s]/g)
-  if (!tokens?.length) return undefined
-  const escape = (token: string) => token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const separator = '(?:\\s|/\\*[\\s\\S]*?\\*/|//[^\\r\\n]*(?:\\r?\\n|$))*'
-  const pattern = new RegExp(tokens.map(escape).join(separator), 'g')
-  pattern.lastIndex = from
-  const isWord = (char: string | undefined) => char !== undefined && /[A-Za-z0-9_$]/.test(char)
-  let match: RegExpExecArray | null
-  while ((match = pattern.exec(code))) {
-    const start = match.index
-    const end = start + match[0].length
-    if (!isWord(code[start - 1]) && !isWord(code[end])) return { index: start, length: match[0].length }
-  }
-  return undefined
+  return api.printer.printFile(sourceFile, { emitContext })
 }
 
 export interface BaseTransformOptions {
@@ -718,8 +661,8 @@ function transformWithOptions (fileName: string, sourceText: string, options?: T
 
   if (processParseTools) {
     result = result
-      .replace(/\/\* \{\{\{ \*\//g, '{{{ ')
-      .replace(/\/\* \}\}\} \*\//g, ' }}}')
+      .replace(/\/\* \{\{\{ \*\//g, '{{{')
+      .replace(/\/\* \}\}\} \*\//g, '}}}')
   }
 
   return prefix + (prefix ? EOL : '') + result
