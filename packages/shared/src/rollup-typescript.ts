@@ -251,8 +251,13 @@ export function rollupTypescript (options: RollupTypescriptOptions = {}): Plugin
       snapshot = transformed.snapshot
       program = transformed.program
 
-      const declarationOptions = options.compilerOptions ?? {}
-      if (declarationOptions.declaration || declarationOptions.emitDeclarationOnly || parsed?.options.declaration || parsed?.options.emitDeclarationOnly) {
+      const declarationOptions = {
+        ...parsed?.options,
+        ...options.compilerOptions
+      }
+      const emitDeclarations = declarationOptions.declaration !== false &&
+        Boolean(declarationOptions.declaration || declarationOptions.emitDeclarationOnly)
+      if (emitDeclarations) {
         const declarationFiles = program.getSourceFileNames()
           .filter(fileName => isTypeScriptSource(fileName) && !fileName.split(path.sep).includes('node_modules'))
         const emitted = program.getDeclarationEmit(declarationFiles)
