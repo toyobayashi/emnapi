@@ -1,3 +1,8 @@
+var HEAP_DATA_VIEW;
+function GET_HEAP_DATA_VIEW() {
+    var buffer = emnapiPluginCtx.wasmMemory.buffer;
+    return HEAP_DATA_VIEW !== undefined && HEAP_DATA_VIEW.buffer === buffer ? HEAP_DATA_VIEW : (HEAP_DATA_VIEW = new DataView(buffer));
+}
 // The following forms are copied from actual emnapi sources:
 // function.ts, value/convert2napi.ts, wrap.ts, core/init.ts,
 // core/async-work.ts, threadsafe-function.ts, string.ts, v8/number.ts,
@@ -5,7 +10,6 @@
 export function exerciseParseTools(argc, argv, argVal, cbinfoValue, words, wordIndex, propPtr, env, error_code, engine_reserved, tsfn, initial_thread_count, work, aw, data, outPtr, codeUnit, out, v, result, trigger_async_id, buf, i, getter_wrap, capacity) {
     argc >>>= 0;
     argv >>>= 0;
-    var HEAP_DATA_VIEW = new DataView(emnapiPluginCtx.wasmMemory.buffer), GET_HEAP_DATA_VIEW = () => HEAP_DATA_VIEW.buffer === emnapiPluginCtx.wasmMemory.buffer ? HEAP_DATA_VIEW : (HEAP_DATA_VIEW = new DataView(emnapiPluginCtx.wasmMemory.buffer));
     const argcValue = GET_HEAP_DATA_VIEW().getUint32(argc, true);
     argcValue >>>= 0;
     const argValue = GET_HEAP_DATA_VIEW().getUint32(argv + i * 4, true);
