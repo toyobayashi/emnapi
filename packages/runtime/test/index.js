@@ -88,3 +88,4 @@ console.log(`ok - CJS entry exposes ${esmKeys.length} mutable named exports`)
 
 await import('./finalizer-scheduler.js')
 await import('./context-lifecycle.js')
+await import('./id-allocator.js')
