@@ -4,7 +4,7 @@ import { CountIdReuseAllocator } from '@emnapi/runtime'
 // Runs `rounds` of: acquire `batch` ids, then release them in acquire order.
 // Every acquired id is checked against a plain FIFO model, so reuse order must
 // not change. With `warmup` free ids left over, the free list never fully
-// drains, which used to keep every consumed entry in the backing array.
+// drains, and its consumed entries must still be dropped.
 function churn ({ warmup, batch, rounds }) {
   const allocator = new CountIdReuseAllocator(1)
   const model = []
