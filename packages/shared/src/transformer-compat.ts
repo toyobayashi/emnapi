@@ -25,6 +25,20 @@ export interface SyntheticComment {
 export function normalizeSyntheticRanges (sourceFile: tsAst.SourceFile): void {
   const syntheticPosition = sourceFile.text.length
   const visit = (node: Node): void => {
+    // Keep synthesized address arithmetic together; the RC printer wraps `+` tokens
+    // when their ranges are normalized to the end of the source file.
+    if (tsAst.isBinaryExpression(node) &&
+        node.operatorToken.kind === tsAst.SyntaxKind.PlusToken &&
+        node.operatorToken.pos < 0 &&
+        !((node.right as any).__ts7SyntheticComments?.length)) {
+      const position = node.left.end >= 0 ? node.left.end : 0
+      ;(node.operatorToken as any).pos = position
+      ;(node.operatorToken as any).end = position
+      if (node.right.pos < 0) {
+        ;(node.right as any).pos = position
+        ;(node.right as any).end = position
+      }
+    }
     if (node.pos < 0) {
       ;(node as any).pos = syntheticPosition
       ;(node as any).end = syntheticPosition
