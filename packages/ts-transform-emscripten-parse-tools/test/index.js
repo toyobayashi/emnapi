@@ -52,3 +52,20 @@ for (const { name, output, options } of cases) {
     assert.equal(actual.replace(/\r\n/g, '\n'), expectedOutput.replace(/\r\n/g, '\n'))
   })
 }
+
+test('reuses one memory view until the memory grows', () => {
+  const actual = transform({ defines: { MEMORY64: 0 } })
+  const helper = actual.match(/^var HEAP_DATA_VIEW;\nfunction GET_HEAP_DATA_VIEW\(\) \{\n[\s\S]*?\n\}\n/m)
+  assert.ok(helper, 'GET_HEAP_DATA_VIEW helper not found')
+  for (const shared of [false, true]) {
+    const wasmMemory = new WebAssembly.Memory({ initial: 1, maximum: 2, shared })
+    const getView = new Function('wasmMemory', `${helper[0]}return GET_HEAP_DATA_VIEW`)(wasmMemory)
+    const view = getView()
+    assert.equal(getView(), view)
+    wasmMemory.grow(1)
+    const grown = getView()
+    assert.notEqual(grown, view)
+    assert.equal(grown.byteLength, 2 * 65536)
+    assert.equal(getView(), grown)
+  }
+})
