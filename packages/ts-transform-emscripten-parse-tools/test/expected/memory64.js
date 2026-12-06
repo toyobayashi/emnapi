@@ -20,19 +20,13 @@ export function exerciseParseTools(argc, argv, argVal, cbinfoValue, words, wordI
     GET_HEAP_DATA_VIEW().setUint32(words + (i * 8 + 4), high, true);
     const attributes = GET_HEAP_DATA_VIEW().getBigInt64(propPtr + 48, true);
     const dataPointer = GET_HEAP_DATA_VIEW().getBigUint64(propPtr + 56, true);
-    GET_HEAP_DATA_VIEW().setInt32(env
-        + 60, error_code, true);
-    GET_HEAP_DATA_VIEW().setUint32(env
-        + 56, engine_error_code, true);
-    GET_HEAP_DATA_VIEW().setBigUint64(env
-        + 32, BigInt(engine_reserved), true);
+    GET_HEAP_DATA_VIEW().setInt32(env + 60 /* NapiEnvOffset64.last_error_error_code */, error_code, true);
+    GET_HEAP_DATA_VIEW().setUint32(env + 56 /* NapiEnvOffset64.last_error_engine_error_code */, engine_error_code, true);
+    GET_HEAP_DATA_VIEW().setBigUint64(env + 32 /* NapiEnvOffset32.last_error_engine_reserved */, BigInt(engine_reserved), true);
     GET_HEAP_DATA_VIEW().setBigUint64(metaPtr + 8, BigInt(external_data), true);
-    GET_HEAP_DATA_VIEW().setBigUint64(tsfn + emnapiTSFN.offset.
-        thread_count, BigInt(initial_thread_count), true);
-    const resource = GET_HEAP_DATA_VIEW().getBigUint64(work + emnapiAWMT.offset.
-        resource, true);
-    GET_HEAP_DATA_VIEW().setBigUint64(aw + emnapiAWMT.offset.
-        env, BigInt(env), true);
+    GET_HEAP_DATA_VIEW().setBigUint64(tsfn + emnapiTSFN.offset.thread_count, BigInt(initial_thread_count), true);
+    const resource = GET_HEAP_DATA_VIEW().getBigUint64(work + emnapiAWMT.offset.resource, true);
+    GET_HEAP_DATA_VIEW().setBigUint64(aw + emnapiAWMT.offset.env, BigInt(env), true);
     (wasmTable.get(Number(execute)))(env, data);
     const getter = getter_wrap ? (wasmTable.get(Number(getter_wrap))) : undefined;
     const allocation = _malloc(BigInt(capacity));
