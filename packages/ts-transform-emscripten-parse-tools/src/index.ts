@@ -228,8 +228,7 @@ class Transform {
    * ```
    *
    * Growing a non-shared memory detaches the old buffer, and a growth seen through a shared memory gives a new
-   * buffer object, so the identity check catches both. A declaration inside each function would allocate a
-   * DataView and a closure on every napi call.
+   * buffer object, so the identity check catches both.
    */
   createHeapDataViewHelper (): Statement[] {
     const factory = this.ctx.factory
