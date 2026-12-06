@@ -7,10 +7,6 @@ import type {
   NumericLiteral,
   Expression,
   Node,
-  Block,
-  FunctionLikeDeclaration,
-  VariableStatement,
-  NodeArray,
   Statement
 } from 'typescript/ast'
 
@@ -24,7 +20,6 @@ import {
   type NodeFactory,
   type TransformationContext,
   type VisitResult,
-  type Visitor,
   type TransformerFactory
 } from '@emnapi/shared/transformer-compat'
 import { join, resolve } from 'path'
@@ -57,6 +52,7 @@ export type PluginOption = boolean | {
 export interface TransformOptions extends BaseTransformOptions {
   defines?: Defines
   plugin?: PluginOption
+  sharedModuleSpecifier?: string
 }
 
 // function isEmscriptenMacro (text: string): boolean {
@@ -208,134 +204,48 @@ function byteOffsetParameter (factory: NodeFactory, defines: Record<string, any>
   throw new Error('makeGetValue unsupported pos')
 }
 
-function isFunctionLikeDeclaration (node: Node): node is FunctionLikeDeclaration {
-  return ts.isFunctionDeclaration(node) ||
-    ts.isMethodDeclaration(node) ||
-    ts.isConstructorDeclaration(node) ||
-    ts.isGetAccessorDeclaration(node) ||
-    ts.isSetAccessorDeclaration(node) ||
-    ts.isFunctionExpression(node) ||
-    ts.isArrowFunction(node)
-}
-
-function updateBody<N extends FunctionLikeDeclaration> (factory: NodeFactory, node: N, body: Block): N {
-  if (ts.isFunctionDeclaration(node)) {
-    return factory.updateFunctionDeclaration(node,
-      node.modifiers,
-      node.asteriskToken,
-      node.name,
-      node.typeParameters,
-      node.parameters,
-      node.type,
-      body
-    ) as N
-  }
-  if (ts.isMethodDeclaration(node)) {
-    return factory.updateMethodDeclaration(node,
-      node.modifiers,
-      node.asteriskToken,
-      node.name,
-      node.postfixToken,
-      node.typeParameters,
-      node.parameters,
-      node.type,
-      body
-    ) as N
-  }
-  if (ts.isConstructorDeclaration(node)) {
-    return factory.updateConstructorDeclaration(node,
-      node.modifiers,
-      node.parameters,
-      body
-    ) as N
-  }
-  if (ts.isGetAccessorDeclaration(node)) {
-    return factory.updateGetAccessorDeclaration(node,
-      node.modifiers,
-      node.name,
-      node.parameters,
-      node.type,
-      body
-    ) as N
-  }
-  if (ts.isSetAccessorDeclaration(node)) {
-    return factory.updateSetAccessorDeclaration(node,
-      node.modifiers,
-      node.name,
-      node.parameters,
-      body
-    ) as N
-  }
-  if (ts.isFunctionExpression(node)) {
-    return factory.updateFunctionExpression(node,
-      node.modifiers,
-      node.asteriskToken,
-      node.name,
-      node.typeParameters,
-      node.parameters,
-      node.type,
-      body
-    ) as N
-  }
-  if (ts.isArrowFunction(node)) {
-    return factory.updateArrowFunction(node,
-      node.modifiers,
-      node.typeParameters,
-      node.parameters,
-      node.type,
-      node.equalsGreaterThanToken,
-      body
-    ) as N
-  }
-
-  throw new Error('unreachable')
-}
-
 class Transform {
   ctx: TransformationContext
   defines: Record<string, any>
   readonly typeChecker: TypeChecker
-  insertWasmMemoryImport: boolean
   insertWasmTableImport: boolean
   private readonly emscriptenMacroBySymbolId = new Map<number, boolean>()
   private heapDataViewUseByNode = new WeakMap<Node, boolean>()
 
   readonly runtimeModuleSpecifier: string
   readonly parseToolsModuleSpecifier: string
+  readonly sharedModuleSpecifier: string
   readonly plugin: PluginOption
 
   constructor (public program: Program, context: TransformationContext, config?: TransformOptions) {
     const { runtimeModuleSpecifier, parseToolsModuleSpecifier } = getDefaultBaseOptions(config)
     this.runtimeModuleSpecifier = runtimeModuleSpecifier
     this.parseToolsModuleSpecifier = parseToolsModuleSpecifier
+    this.sharedModuleSpecifier = config?.sharedModuleSpecifier ?? 'emnapi:shared'
     this.plugin = config?.plugin ?? false
 
     this.ctx = context
     this.typeChecker = getTypeChecker(program)
     this.defines = config?.defines ?? {}
     this.visitor = this.visitor.bind(this)
-    this.functionLikeDeclarationVisitor = this.functionLikeDeclarationVisitor.bind(this)
-    this.insertWasmMemoryImport = false
     this.insertWasmTableImport = false
   }
 
   resetSource (): void {
-    this.insertWasmMemoryImport = false
     this.insertWasmTableImport = false
     this.heapDataViewUseByNode = new WeakMap()
   }
 
-  private usesHeapDataView (node: Node): boolean {
+  private nodeUsesHeapDataView (node: Node): boolean {
     const cached = this.heapDataViewUseByNode.get(node)
     if (cached !== undefined) return cached
     if (ts.isIdentifier(node) && (node.text === 'HEAP_DATA_VIEW' || node.text === 'GET_HEAP_DATA_VIEW')) {
-      this.insertWasmMemoryImport = true
       this.heapDataViewUseByNode.set(node, true)
       return true
     }
     let usesHeapDataView = false
     node.forEachChild(child => {
-      if (this.usesHeapDataView(child)) {
+      if (this.nodeUsesHeapDataView(child)) {
         usesHeapDataView = true
         return true
       }
@@ -345,6 +255,10 @@ class Transform {
     return usesHeapDataView
   }
 
+  usesHeapDataView (sourceFile: SourceFile): boolean {
+    return this.nodeUsesHeapDataView(sourceFile)
+  }
+
   createLazyEmscriptenRuntimeSymbol (name: string) {
     return this.plugin
       ? this.ctx.factory.createPropertyAccessExpression(
@@ -352,190 +266,6 @@ class Transform {
         this.ctx.factory.createIdentifier(name)
       )
       : this.ctx.factory.createIdentifier(name)
-  }
-
-  createHeapDataViewDeclaration (): VariableStatement {
-    const factory = this.ctx.factory
-    const createDataViewOfWasmMemory = (): Expression => factory.createNewExpression(
-      factory.createIdentifier('DataView'),
-      undefined,
-      [factory.createPropertyAccessExpression(
-        this.createLazyEmscriptenRuntimeSymbol('wasmMemory'),
-        factory.createIdentifier('buffer')
-      )]
-    )
-    // var HEAP_DATA_VIEW = new DataView(wasmMemory.buffer),
-    //     GET_HEAP_DATA_VIEW = () => HEAP_DATA_VIEW.buffer === wasmMemory.buffer
-    //       ? HEAP_DATA_VIEW
-    //       : (HEAP_DATA_VIEW = new DataView(wasmMemory.buffer));
-    // growing a non-shared wasm memory detaches the buffer captured by the
-    // hoisted view, so every access revalidates it by identity (steady state
-    // is a compare, a new DataView is only created after a growth)
-    return factory.createVariableStatement(
-      undefined,
-      factory.createVariableDeclarationList(
-        [
-          factory.createVariableDeclaration(
-            factory.createIdentifier('HEAP_DATA_VIEW'),
-            undefined,
-            undefined,
-            createDataViewOfWasmMemory()
-          ),
-          factory.createVariableDeclaration(
-            factory.createIdentifier('GET_HEAP_DATA_VIEW'),
-            undefined,
-            undefined,
-            factory.createArrowFunction(
-              undefined,
-              undefined,
-              [],
-              undefined,
-              factory.createToken(ts.SyntaxKind.EqualsGreaterThanToken),
-              factory.createConditionalExpression(
-                factory.createBinaryExpression(
-                  factory.createPropertyAccessExpression(
-                    factory.createIdentifier('HEAP_DATA_VIEW'),
-                    factory.createIdentifier('buffer')
-                  ),
-                  factory.createToken(ts.SyntaxKind.EqualsEqualsEqualsToken),
-                  factory.createPropertyAccessExpression(
-                    this.createLazyEmscriptenRuntimeSymbol('wasmMemory'),
-                    factory.createIdentifier('buffer')
-                  )
-                ),
-                factory.createToken(ts.SyntaxKind.QuestionToken),
-                factory.createIdentifier('HEAP_DATA_VIEW'),
-                factory.createToken(ts.SyntaxKind.ColonToken),
-                factory.createParenthesizedExpression(
-                  factory.createAssignment(
-                    factory.createIdentifier('HEAP_DATA_VIEW'),
-                    createDataViewOfWasmMemory()
-                  )
-                )
-              )
-            )
-          )
-        ],
-        ts.NodeFlags.None
-      )
-    )
-  }
-
-  functionLikeDeclarationVisitor (node: Node): VisitResult<Node | undefined> {
-    if (isFunctionLikeDeclaration(node)) {
-      const statements = node.body
-        ? ts.isBlock(node.body)
-          ? node.body.statements
-          : this.ctx.factory.createNodeArray([this.ctx.factory.createReturnStatement(node.body)])
-        : this.ctx.factory.createNodeArray([])
-
-      const newStatements = this.injectHeapDataViewDeclaration(statements)
-
-      if (statements === newStatements) {
-        return ts.visitEachChild(node, this.functionLikeDeclarationVisitor, this.ctx)
-      }
-
-      const newBody = this.ctx.factory.createBlock(newStatements, true)
-      return updateBody(this.ctx.factory, node, newBody)
-    }
-
-    return ts.visitEachChild(node, this.functionLikeDeclarationVisitor, this.ctx)
-  }
-
-  injectHeapDataViewDeclaration (statements: NodeArray<Statement>): NodeArray<Statement> {
-    const statementIndex = [] as number[]
-    for (let i = 0; i < statements.length; ++i) {
-      const statement = statements[i]
-      if (this.usesHeapDataView(statement)) {
-        statementIndex.push(i)
-      }
-    }
-
-    if (statementIndex.length > 1) {
-      const firstIndex = statementIndex[0]
-      return this.ctx.factory.createNodeArray([
-        ...statements.slice(0, firstIndex),
-        this.createHeapDataViewDeclaration(),
-        ...statements.slice(firstIndex)
-      ])
-    }
-    if (statementIndex.length === 1) {
-      const targetStatement = statements[statementIndex[0]]
-
-      const injectVisitor: Visitor = (node) => {
-        if (ts.isIfStatement(node)) {
-          if (!node.elseStatement || !this.usesHeapDataView(node.elseStatement)) {
-            return this.ctx.factory.updateIfStatement(node, node.expression,
-              ts.isBlock(node.thenStatement)
-                ? this.ctx.factory.updateBlock(node.thenStatement, this.injectHeapDataViewDeclaration(node.thenStatement.statements))
-                : this.ctx.factory.createBlock(this.injectHeapDataViewDeclaration(this.ctx.factory.createNodeArray([node.thenStatement]))),
-              node.elseStatement
-                ? ts.isBlock(node.elseStatement)
-                  ? this.ctx.factory.updateBlock(node.elseStatement, this.injectHeapDataViewDeclaration(node.elseStatement.statements))
-                  : this.ctx.factory.createBlock(this.injectHeapDataViewDeclaration(this.ctx.factory.createNodeArray([node.elseStatement])))
-                : node.elseStatement
-            )
-          }
-        } else if (ts.isTryStatement(node)) {
-          if (node.catchClause && !node.finallyBlock) {
-            if (!this.usesHeapDataView(node.catchClause)) {
-              return this.ctx.factory.updateTryStatement(node,
-                this.ctx.factory.updateBlock(node.tryBlock, this.injectHeapDataViewDeclaration(node.tryBlock.statements)),
-                node.catchClause,
-                node.finallyBlock
-              )
-            }
-          } else if (!node.catchClause && node.finallyBlock) {
-            if (!this.usesHeapDataView(node.finallyBlock)) {
-              return this.ctx.factory.updateTryStatement(node,
-                this.ctx.factory.updateBlock(node.tryBlock, this.injectHeapDataViewDeclaration(node.tryBlock.statements)),
-                node.catchClause,
-                node.finallyBlock
-              )
-            }
-          } else if (node.catchClause && node.finallyBlock) {
-            if (!(this.usesHeapDataView(node.catchClause) && this.usesHeapDataView(node.finallyBlock))) {
-              return this.ctx.factory.updateTryStatement(node,
-                this.ctx.factory.updateBlock(node.tryBlock, this.injectHeapDataViewDeclaration(node.tryBlock.statements)),
-                node.catchClause
-                  ? this.ctx.factory.updateCatchClause(node.catchClause, node.catchClause.variableDeclaration, this.ctx.factory.updateBlock(node.catchClause.block, this.injectHeapDataViewDeclaration(node.catchClause.block.statements)))
-                  : node.catchClause,
-                node.finallyBlock
-                  ? this.ctx.factory.updateBlock(node.finallyBlock, this.injectHeapDataViewDeclaration(node.finallyBlock.statements))
-                  : node.finallyBlock
-              )
-            }
-          } else {
-            throw new Error('unreachable')
-          }
-        } else if (ts.isSwitchStatement(node)) {
-          if (node.caseBlock.clauses.some((clause) => !this.usesHeapDataView(clause))) {
-            return this.ctx.factory.updateSwitchStatement(node, node.expression,
-              this.ctx.factory.updateCaseBlock(node.caseBlock, node.caseBlock.clauses.map(clause => {
-                if (ts.isCaseClause(clause)) {
-                  return this.ctx.factory.updateCaseClause(clause, clause.expression, this.injectHeapDataViewDeclaration(clause.statements))
-                }
-                return this.ctx.factory.updateDefaultClause(clause, this.injectHeapDataViewDeclaration(clause.statements))
-              }))
-            )
-          }
-        } else if (ts.isBlock(node)) {
-          return this.ctx.factory.updateBlock(node, this.injectHeapDataViewDeclaration(node.statements))
-        }
-
-        return ts.visitEachChild(node, this.functionLikeDeclarationVisitor, this.ctx)
-      }
-
-      const newStatement = ts.visitNode(targetStatement, injectVisitor) as Statement
-
-      return this.ctx.factory.createNodeArray([
-        ...statements.slice(0, statementIndex[0]),
-        ...(newStatement === targetStatement ? [this.createHeapDataViewDeclaration()] : []),
-        newStatement,
-        ...statements.slice(statementIndex[0] + 1)
-      ])
-    }
-    return statements
   }
 
   isEmscriptenMacro (node: Node): boolean {
@@ -935,14 +665,12 @@ function createTransformerFactory (program: Program, config: TransformOptions): 
       transform.resetSource()
       // expand emscripten macros
       const transformedSrc = ts.visitEachChild(src, transform.visitor, context) as SourceFile
-      // inject HEAP_DATA_VIEW
-      let injectedSrc = ts.visitEachChild(transformedSrc, transform.functionLikeDeclarationVisitor, context) as SourceFile
 
-      const newStatements = injectedSrc.statements.filter(s => {
+      const newStatements = transformedSrc.statements.filter(s => {
         return !(ts.isImportDeclaration(s) && ts.isStringLiteral(s.moduleSpecifier) && (s.moduleSpecifier.text === transform.parseToolsModuleSpecifier))
       })
 
-      injectedSrc = factory.updateSourceFile(injectedSrc, newStatements)
+      const injectedSrc = factory.updateSourceFile(transformedSrc, newStatements)
 
       const doNotInsertImport = join(import.meta.dirname, '../../emnapi/src/core/init.ts')
 
@@ -959,17 +687,24 @@ function createTransformerFactory (program: Program, config: TransformOptions): 
 
       let resultSrc = injectedSrc
       let importNames: string[] | null = null
-      if (transform.insertWasmMemoryImport && !config.plugin) {
-        importNames = getImportsOfModule(resultSrc)
-        if (!importNames.includes('wasmMemory')) {
+      if (transform.usesHeapDataView(transformedSrc) && !transform.plugin) {
+        const hasSharedGetterImport = resultSrc.statements.some((s: Node) => {
+          return ts.isImportDeclaration(s) &&
+            ts.isStringLiteral(s.moduleSpecifier) &&
+            s.moduleSpecifier.text === transform.sharedModuleSpecifier &&
+            s.importClause?.namedBindings !== undefined &&
+            ts.isNamedImports(s.importClause.namedBindings) &&
+            s.importClause.namedBindings.elements.some(e => e.name.text === 'GET_HEAP_DATA_VIEW')
+        })
+        if (!hasSharedGetterImport) {
           resultSrc = factory.updateSourceFile(resultSrc, [
             factory.createImportDeclaration(undefined,
               factory.createImportClause(false, undefined,
                 factory.createNamedImports([
-                  factory.createImportSpecifier(false, undefined, factory.createIdentifier('wasmMemory'))
+                  factory.createImportSpecifier(false, undefined, factory.createIdentifier('GET_HEAP_DATA_VIEW'))
                 ])
               ),
-              factory.createStringLiteral(transform.runtimeModuleSpecifier),
+              factory.createStringLiteral(transform.sharedModuleSpecifier),
               undefined
             ),
             ...resultSrc.statements

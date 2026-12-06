@@ -365,13 +365,13 @@ async function build () {
       v8TsconfigPath,
       path.join(__dirname, '../src/v8/index.ts'),
       path.join(outputDir, 'v8.js'),
-      ['emnapiCtx', 'emnapiExternalMemory', 'emnapiString']
+      ['emnapiCtx', 'emnapiExternalMemory', 'emnapiString', 'GET_HEAP_DATA_VIEW']
     ),
     buildNonEmscriptenPlugin(
       coreTsconfigPath,
       path.join(__dirname, '../src/core/async-work.ts'),
       path.join(outputDir, 'async-work.js'),
-      ['emnapiCtx', 'emnapiNodeBinding', 'emnapiAsyncWorkPoolSize'],
+      ['emnapiCtx', 'emnapiNodeBinding', 'emnapiAsyncWorkPoolSize', 'GET_HEAP_DATA_VIEW'],
       function (modVar) {
         return `
       Object.keys(${modVar}).forEach(key => {
@@ -390,6 +390,7 @@ async function build () {
       [
         'emnapiCtx',
         'emnapiNodeBinding',
+        'GET_HEAP_DATA_VIEW',
         '_emnapi_node_emit_async_destroy: __emnapi_node_emit_async_destroy',
         '_emnapi_node_emit_async_init: __emnapi_node_emit_async_init',
         '_emnapi_runtime_keepalive_pop: __emnapi_runtime_keepalive_pop',

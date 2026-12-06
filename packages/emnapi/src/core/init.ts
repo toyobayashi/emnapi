@@ -41,6 +41,15 @@ export var wasmInstance: WebAssembly.Instance
 export var wasmModule: WebAssembly.Module
 export var wasmMemory: WebAssembly.Memory
 
+export var HEAP_DATA_VIEW: DataView | undefined
+
+export function GET_HEAP_DATA_VIEW (): DataView {
+  const buffer = wasmMemory.buffer
+  return HEAP_DATA_VIEW !== undefined && HEAP_DATA_VIEW.buffer === buffer
+    ? HEAP_DATA_VIEW
+    : (HEAP_DATA_VIEW = new DataView(buffer))
+}
+
 export var wasmTable: WebAssembly.Table
 
 export var _malloc: (size: number | bigint) => void_p

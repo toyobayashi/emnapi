@@ -12,6 +12,7 @@ const entry = join(inputDir, 'use-parse-tools.ts')
 const rootFiles = [
   entry,
   join(inputDir, 'parse-tools.d.ts'),
+  join(inputDir, 'shared.d.ts'),
   join(inputDir, 'types.d.ts')
 ]
 const compilerOptions = {
@@ -52,3 +53,16 @@ for (const { name, output, options } of cases) {
     assert.equal(actual.replace(/\r\n/g, '\n'), expectedOutput.replace(/\r\n/g, '\n'))
   })
 }
+
+test('imports the shared heap data view getter instead of emitting local declarations', () => {
+  const actual = transform({ defines: { MEMORY64: 0 } })
+  assert.match(actual, /^import \{ GET_HEAP_DATA_VIEW \} from "emnapi:shared";/m)
+  assert.doesNotMatch(actual, /^var HEAP_DATA_VIEW;|^function GET_HEAP_DATA_VIEW\(/m)
+})
+
+test('plugin builds use the injected getter without emitting a shared import', () => {
+  const actual = transform({ defines: { MEMORY64: 0 }, plugin: { contextVar: 'emnapiPluginCtx' } })
+  assert.doesNotMatch(actual, /^import .*emnapi:shared/m)
+  assert.doesNotMatch(actual, /^var HEAP_DATA_VIEW;|^function GET_HEAP_DATA_VIEW\(/m)
+  assert.match(actual, /GET_HEAP_DATA_VIEW\(\)\.getUint32/)
+})
