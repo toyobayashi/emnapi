@@ -10,6 +10,7 @@ const entry = join(inputDir, 'use-parse-tools.ts')
 const program = ts.createProgram([
   entry,
   join(inputDir, 'parse-tools.d.ts'),
+  join(inputDir, 'shared.d.ts'),
   join(inputDir, 'types.d.ts')
 ], {
   module: ts.ModuleKind.ESNext,
@@ -53,19 +54,15 @@ for (const { name, output, options } of cases) {
   })
 }
 
-test('reuses one memory view until the memory grows', () => {
+test('imports the shared heap data view getter instead of emitting local declarations', () => {
   const actual = transform({ defines: { MEMORY64: 0 } })
-  const helper = actual.match(/^var HEAP_DATA_VIEW;\nfunction GET_HEAP_DATA_VIEW\(\) \{\n[\s\S]*?\n\}\n/m)
-  assert.ok(helper, 'GET_HEAP_DATA_VIEW helper not found')
-  for (const shared of [false, true]) {
-    const wasmMemory = new WebAssembly.Memory({ initial: 1, maximum: 2, shared })
-    const getView = new Function('wasmMemory', `${helper[0]}return GET_HEAP_DATA_VIEW`)(wasmMemory)
-    const view = getView()
-    assert.equal(getView(), view)
-    wasmMemory.grow(1)
-    const grown = getView()
-    assert.notEqual(grown, view)
-    assert.equal(grown.byteLength, 2 * 65536)
-    assert.equal(getView(), grown)
-  }
+  assert.match(actual, /^import \{ GET_HEAP_DATA_VIEW \} from "emnapi:shared";/m)
+  assert.doesNotMatch(actual, /^var HEAP_DATA_VIEW;|^function GET_HEAP_DATA_VIEW\(/m)
+})
+
+test('plugin builds use the injected getter without emitting a shared import', () => {
+  const actual = transform({ defines: { MEMORY64: 0 }, plugin: { contextVar: 'emnapiPluginCtx' } })
+  assert.doesNotMatch(actual, /^import .*emnapi:shared/m)
+  assert.doesNotMatch(actual, /^var HEAP_DATA_VIEW;|^function GET_HEAP_DATA_VIEW\(/m)
+  assert.match(actual, /GET_HEAP_DATA_VIEW\(\)\.getUint32/)
 })

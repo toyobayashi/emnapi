@@ -34,6 +34,7 @@ export type PluginOption = boolean | {
 export interface TransformOptions extends BaseTransformOptions {
   defines?: Defines
   plugin?: PluginOption
+  sharedModuleSpecifier?: string
 }
 
 // function isEmscriptenMacro (text: string): boolean {
@@ -180,28 +181,27 @@ function byteOffsetParameter (factory: NodeFactory, defines: Record<string, any>
 class Transform {
   ctx: TransformationContext
   defines: Record<string, any>
-  insertWasmMemoryImport: boolean
   insertWasmTableImport: boolean
 
   readonly runtimeModuleSpecifier: string
   readonly parseToolsModuleSpecifier: string
+  readonly sharedModuleSpecifier: string
   readonly plugin: PluginOption
 
   constructor (public program: Program, context: TransformationContext, config?: TransformOptions) {
     const { runtimeModuleSpecifier, parseToolsModuleSpecifier } = getDefaultBaseOptions(config)
     this.runtimeModuleSpecifier = runtimeModuleSpecifier
     this.parseToolsModuleSpecifier = parseToolsModuleSpecifier
+    this.sharedModuleSpecifier = config?.sharedModuleSpecifier ?? 'emnapi:shared'
     this.plugin = config?.plugin ?? false
 
     this.ctx = context
     this.defines = config?.defines ?? {}
     this.visitor = this.visitor.bind(this)
-    this.insertWasmMemoryImport = false
     this.insertWasmTableImport = false
   }
 
   resetSource (): void {
-    this.insertWasmMemoryImport = false
     this.insertWasmTableImport = false
   }
 
@@ -214,79 +214,7 @@ class Transform {
       : this.ctx.factory.createIdentifier(name)
   }
 
-  /**
-   * One view of the wasm memory per source file, created again only after the memory grows:
-   *
-   * ```js
-   * var HEAP_DATA_VIEW
-   * function GET_HEAP_DATA_VIEW () {
-   *   var buffer = wasmMemory.buffer
-   *   return HEAP_DATA_VIEW !== undefined && HEAP_DATA_VIEW.buffer === buffer
-   *     ? HEAP_DATA_VIEW
-   *     : (HEAP_DATA_VIEW = new DataView(buffer))
-   * }
-   * ```
-   *
-   * Growing a non-shared memory detaches the old buffer, and a growth seen through a shared memory gives a new
-   * buffer object, so the identity check catches both.
-   */
-  createHeapDataViewHelper (): Statement[] {
-    const factory = this.ctx.factory
-    const view = factory.createIdentifier('HEAP_DATA_VIEW')
-    const buffer = factory.createIdentifier('buffer')
-    return [
-      factory.createVariableStatement(
-        undefined,
-        factory.createVariableDeclarationList([factory.createVariableDeclaration(view)], ts.NodeFlags.None)
-      ),
-      factory.createFunctionDeclaration(
-        undefined,
-        undefined,
-        factory.createIdentifier('GET_HEAP_DATA_VIEW'),
-        undefined,
-        [],
-        undefined,
-        factory.createBlock([
-          factory.createVariableStatement(
-            undefined,
-            factory.createVariableDeclarationList([
-              factory.createVariableDeclaration(
-                buffer,
-                undefined,
-                undefined,
-                factory.createPropertyAccessExpression(
-                  this.createLazyEmscriptenRuntimeSymbol('wasmMemory'),
-                  factory.createIdentifier('buffer')
-                )
-              )
-            ], ts.NodeFlags.None)
-          ),
-          factory.createReturnStatement(
-            factory.createConditionalExpression(
-              factory.createLogicalAnd(
-                factory.createStrictInequality(view, factory.createIdentifier('undefined')),
-                factory.createStrictEquality(
-                  factory.createPropertyAccessExpression(view, factory.createIdentifier('buffer')),
-                  buffer
-                )
-              ),
-              factory.createToken(ts.SyntaxKind.QuestionToken),
-              view,
-              factory.createToken(ts.SyntaxKind.ColonToken),
-              factory.createParenthesizedExpression(
-                factory.createAssignment(
-                  view,
-                  factory.createNewExpression(factory.createIdentifier('DataView'), undefined, [buffer])
-                )
-              )
-            )
-          )
-        ], true)
-      )
-    ]
-  }
-
-  /** Whether the expanded source calls `GET_HEAP_DATA_VIEW()`; the import of `wasmMemory` depends on it. */
+  /** Whether the expanded source needs the shared `GET_HEAP_DATA_VIEW()` function. */
   usesHeapDataView (src: SourceFile): boolean {
     let found = false
     const visitor: Visitor = (n) => {
@@ -298,7 +226,6 @@ class Transform {
       return ts.visitEachChild(n, visitor, this.ctx)
     }
     ts.visitEachChild(src, visitor, this.ctx)
-    if (found) this.insertWasmMemoryImport = true
     return found
   }
 
@@ -706,13 +633,6 @@ function createTransformerFactory (program: Program, config: TransformOptions): 
         return !(ts.isImportDeclaration(s) && ts.isStringLiteral(s.moduleSpecifier) && (s.moduleSpecifier.text === transform.parseToolsModuleSpecifier))
       })
 
-      // inject one HEAP_DATA_VIEW cache and its getter after the imports
-      if (transform.usesHeapDataView(transformedSrc)) {
-        let at = 0
-        while (at < newStatements.length && (ts.isImportDeclaration(newStatements[at]) || ts.isImportEqualsDeclaration(newStatements[at]))) at++
-        newStatements = [...newStatements.slice(0, at), ...transform.createHeapDataViewHelper(), ...newStatements.slice(at)]
-      }
-
       const injectedSrc = factory.updateSourceFile(transformedSrc, newStatements)
 
       const doNotInsertImport = join(import.meta.dirname, '../../emnapi/src/core/init.ts')
@@ -730,17 +650,24 @@ function createTransformerFactory (program: Program, config: TransformOptions): 
 
       let resultSrc = injectedSrc
       let importNames: string[] | null = null
-      if (transform.insertWasmMemoryImport && !config.plugin) {
-        importNames = getImportsOfModule(resultSrc)
-        if (!importNames.includes('wasmMemory')) {
+      if (transform.usesHeapDataView(transformedSrc) && !transform.plugin) {
+        const hasSharedGetterImport = resultSrc.statements.some(s => {
+          return ts.isImportDeclaration(s) &&
+            ts.isStringLiteral(s.moduleSpecifier) &&
+            s.moduleSpecifier.text === transform.sharedModuleSpecifier &&
+            s.importClause?.namedBindings !== undefined &&
+            ts.isNamedImports(s.importClause.namedBindings) &&
+            s.importClause.namedBindings.elements.some(e => e.name.text === 'GET_HEAP_DATA_VIEW')
+        })
+        if (!hasSharedGetterImport) {
           resultSrc = factory.updateSourceFile(resultSrc, [
             factory.createImportDeclaration(undefined,
               factory.createImportClause(false, undefined,
                 factory.createNamedImports([
-                  factory.createImportSpecifier(false, undefined, factory.createIdentifier('wasmMemory'))
+                  factory.createImportSpecifier(false, undefined, factory.createIdentifier('GET_HEAP_DATA_VIEW'))
                 ])
               ),
-              factory.createStringLiteral(transform.runtimeModuleSpecifier),
+              factory.createStringLiteral(transform.sharedModuleSpecifier),
               undefined
             ),
             ...resultSrc.statements
