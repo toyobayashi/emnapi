@@ -147,7 +147,7 @@ const emnapiTSFN = {
           if (emnapiCtx?.isAborted?.()) return
           if (!emnapiTSFN._liveSet.has(payload.tsfn)) return
           const pendng = payload.tsfn + emnapiTSFN.offset.async_pending
-          if (Atomics.load(new Int32Array(emnapiTSFN.ensureBufferFor(pendng + 4)), pendng >>> 2) !== 0) {
+          if (Atomics.load(emnapiTSFN.i32(pendng + 4), pendng >>> 2) !== 0) {
             emnapiTSFN.enqueue(payload.tsfn)
           }
         }
@@ -183,6 +183,47 @@ const emnapiTSFN = {
       buffer = wasmMemory.buffer
     }
     return buffer
+  },
+  /**
+   * Whole-memory views for the Atomics calls in this file, cached per buffer object. `ensureBufferFor` returns a
+   * new buffer only after the memory grows, so a view is made once per growth instead of once per access.
+   */
+  views: { buffer: undefined, i8: undefined, i32: undefined, u32: undefined, i64: undefined, u64: undefined } as {
+    buffer: ArrayBufferLike | undefined
+    i8: Int8Array | undefined
+    i32: Int32Array | undefined
+    u32: Uint32Array | undefined
+    i64: BigInt64Array | undefined
+    u64: BigUint64Array | undefined
+  },
+  viewsFor (end: number) {
+    const buffer = emnapiTSFN.ensureBufferFor(end)
+    const views = emnapiTSFN.views
+    if (views.buffer !== buffer) {
+      views.buffer = buffer
+      views.i8 = views.i32 = views.u32 = views.i64 = views.u64 = undefined
+    }
+    return views
+  },
+  i8 (end: number): Int8Array {
+    const views = emnapiTSFN.viewsFor(end)
+    return views.i8 || (views.i8 = new Int8Array(views.buffer!))
+  },
+  i32 (end: number): Int32Array {
+    const views = emnapiTSFN.viewsFor(end)
+    return views.i32 || (views.i32 = new Int32Array(views.buffer!))
+  },
+  u32 (end: number): Uint32Array {
+    const views = emnapiTSFN.viewsFor(end)
+    return views.u32 || (views.u32 = new Uint32Array(views.buffer!))
+  },
+  i64 (end: number): BigInt64Array {
+    const views = emnapiTSFN.viewsFor(end)
+    return views.i64 || (views.i64 = new BigInt64Array(views.buffer!))
+  },
+  u64 (end: number): BigUint64Array {
+    const views = emnapiTSFN.viewsFor(end)
+    return views.u64 || (views.u64 = new BigUint64Array(views.buffer!))
   },
   initQueue (func: number): boolean {
     const size = 2 * POINTER_SIZE
@@ -242,8 +283,6 @@ const emnapiTSFN = {
     return value
   },
   push (func: number, data: number, mode: napi_threadsafe_function_call_mode) {
-    const mutex = emnapiTSFN.getMutex(func)
-    const cond = emnapiTSFN.getCond(func)
     const waitCondition = (): boolean => {
       const queueSize = emnapiTSFN.getQueueSize(func)
       const maxSize = emnapiTSFN.getMaxQueueSize(func)
@@ -251,7 +290,7 @@ const emnapiTSFN = {
     }
     const isBrowserMain = typeof window !== 'undefined' && typeof document !== 'undefined' && !ENVIRONMENT_IS_NODE
     let shouldDelete = false
-    const ret = mutex.execute(() => {
+    const ret = emnapiTSFN.mutexExecute(func, () => {
       while (waitCondition()) {
         if (mode === napi_threadsafe_function_call_mode.napi_tsfn_nonblocking) {
           return napi_status.napi_queue_full
@@ -267,7 +306,7 @@ const emnapiTSFN = {
         if (isBrowserMain) {
           return napi_status.napi_would_deadlock
         }
-        cond.wait()
+        emnapiTSFN.condWait(func)
       }
 
       if (emnapiTSFN.getState(func) === State.kOpen) {
@@ -291,103 +330,73 @@ const emnapiTSFN = {
     }
     return ret
   },
-  getMutex (func: number) {
+  // The mutex and condition variable live in wasm memory at fixed offsets from
+  // `func`. These helpers take `func` on every call, so a dispatch allocates
+  // nothing for them.
+  mutexLock (func: number): void {
     const index = func + emnapiTSFN.offset.mutex
-    const mutex = {
-      lock () {
-        const isBrowserMain = typeof window !== 'undefined' && typeof document !== 'undefined' && !ENVIRONMENT_IS_NODE
-        const i32a = new Int32Array(emnapiTSFN.ensureBufferFor(index + 4), index, 1)
-        if (isBrowserMain) {
-          while (true) {
-            const oldValue = Atomics.compareExchange(i32a, 0, 0, 10)
-            if (oldValue === 0) {
-              return
-            }
-          }
-        } else {
-          while (true) {
-            const oldValue = Atomics.compareExchange(i32a, 0, 0, 10)
-            if (oldValue === 0) {
-              return
-            }
-            Atomics.wait(i32a, 0, 10)
-          }
+    const isBrowserMain = typeof window !== 'undefined' && typeof document !== 'undefined' && !ENVIRONMENT_IS_NODE
+    const i32a = emnapiTSFN.i32(index + 4)
+    if (isBrowserMain) {
+      while (true) {
+        const oldValue = Atomics.compareExchange(i32a, index >>> 2, 0, 10)
+        if (oldValue === 0) {
+          return
         }
-      },
-      /* lockAsync () {
-        return new Promise<void>(resolve => {
-          const again = (): void => { fn() }
-          const fn = (): void => {
-            const i32a = new Int32Array(emnapiTSFN.ensureBufferFor(index + 4), index, 1)
-            const oldValue = Atomics.compareExchange(i32a, 0, 0, 10)
-            if (oldValue === 0) {
-              resolve()
-              return
-            }
-            (Atomics as any).waitAsync(i32a, 0, 10).value.then(again)
-          }
-          fn()
-        })
-      }, */
-      unlock () {
-        const i32a = new Int32Array(emnapiTSFN.ensureBufferFor(index + 4), index, 1)
-        const oldValue = Atomics.compareExchange(i32a, 0, 10, 0)
-        if (oldValue !== 10) {
-          throw new Error('Tried to unlock while not holding the mutex')
+      }
+    } else {
+      while (true) {
+        const oldValue = Atomics.compareExchange(i32a, index >>> 2, 0, 10)
+        if (oldValue === 0) {
+          return
         }
-        Atomics.notify(i32a, 0, 1)
-      },
-      execute<T> (fn: () => T): T {
-        mutex.lock()
-
-        try {
-          return fn()
-        } finally {
-          mutex.unlock()
-        }
-      }/* ,
-      executeAsync<T> (fn: () => Promise<T>): Promise<T> {
-        return mutex.lockAsync().then(() => {
-          const r = fn()
-          mutex.unlock()
-          return r
-        }, (err) => {
-          mutex.unlock()
-          throw err
-        })
-      } */
-    }
-    return mutex
-  },
-  getCond (func: number) {
-    const index = func + emnapiTSFN.offset.cond
-    const mutex = emnapiTSFN.getMutex(func)
-    const cond = {
-      wait () {
-        const i32a = new Int32Array(emnapiTSFN.ensureBufferFor(index + 4), index, 1)
-        const value = Atomics.load(i32a, 0)
-        mutex.unlock()
-        Atomics.wait(i32a, 0, value)
-        mutex.lock()
-      },
-      /* waitAsync () {
-        const i32a = new Int32Array(emnapiTSFN.ensureBufferFor(index + 4), index, 1)
-        const value = Atomics.load(i32a, 0)
-        mutex.unlock()
-        const lock = (): Promise<void> => mutex.lockAsync()
-        try {
-          return (Atomics as any).waitAsync(i32a, 0, value).value.then(lock, lock)
-        } catch (err) {
-          return lock()
-        }
-      }, */
-      signal () {
-        const i32a = new Int32Array(emnapiTSFN.ensureBufferFor(index + 4), index, 1)
-        Atomics.add(i32a, 0, 1)
-        Atomics.notify(i32a, 0, 1)
+        Atomics.wait(i32a, index >>> 2, 10)
       }
     }
-    return cond
+  },
+  mutexUnlock (func: number): void {
+    const index = func + emnapiTSFN.offset.mutex
+    const i32a = emnapiTSFN.i32(index + 4)
+    const oldValue = Atomics.compareExchange(i32a, index >>> 2, 10, 0)
+    if (oldValue !== 10) {
+      throw new Error('Tried to unlock while not holding the mutex')
+    }
+    Atomics.notify(i32a, index >>> 2, 1)
+  },
+  mutexExecute<T> (func: number, fn: () => T): T {
+    emnapiTSFN.mutexLock(func)
+    try {
+      return fn()
+    } finally {
+      emnapiTSFN.mutexUnlock(func)
+    }
+  },
+  condWait (func: number): void {
+    const index = func + emnapiTSFN.offset.cond
+    const i32a = emnapiTSFN.i32(index + 4)
+    const value = Atomics.load(i32a, index >>> 2)
+    emnapiTSFN.mutexUnlock(func)
+    Atomics.wait(i32a, index >>> 2, value)
+    emnapiTSFN.mutexLock(func)
+  },
+  condSignal (func: number): void {
+    const index = func + emnapiTSFN.offset.cond
+    const i32a = emnapiTSFN.i32(index + 4)
+    Atomics.add(i32a, index >>> 2, 1)
+    Atomics.notify(i32a, index >>> 2, 1)
+  },
+  getMutex (func: number) {
+    return {
+      lock: () => emnapiTSFN.mutexLock(func),
+      unlock: () => emnapiTSFN.mutexUnlock(func),
+      execute: <T>(fn: () => T): T => emnapiTSFN.mutexExecute(func, fn)
+    }
+  },
+  getCond (func: number) {
+    return {
+      wait: () => emnapiTSFN.condWait(func),
+      signal: () => emnapiTSFN.condSignal(func)
+    }
   },
   getQueueSize (func: number): number {
     return emnapiTSFN.loadSizeTypeValue(func + emnapiTSFN.offset.queue_size, true)
@@ -396,10 +405,10 @@ const emnapiTSFN = {
     const offset = emnapiTSFN.offset.queue_size
     let arr: any, index: number
 // #if MEMORY64
-    arr = new BigUint64Array(emnapiTSFN.ensureBufferFor(func + offset + 8))
+    arr = emnapiTSFN.u64(func + offset + 8)
     index = (func + offset) >>> 3
 // #else
-    arr = new Uint32Array(emnapiTSFN.ensureBufferFor(func + offset + 4))
+    arr = emnapiTSFN.u32(func + offset + 4)
     index = (func + offset) >>> 2
 // #endif
     Atomics.add(arr, index, to64('1') as any)
@@ -408,10 +417,10 @@ const emnapiTSFN = {
     const offset = emnapiTSFN.offset.queue_size
     let arr: any, index: number
 // #if MEMORY64
-    arr = new BigUint64Array(emnapiTSFN.ensureBufferFor(func + offset + 8))
+    arr = emnapiTSFN.u64(func + offset + 8)
     index = (func + offset) >>> 3
 // #else
-    arr = new Uint32Array(emnapiTSFN.ensureBufferFor(func + offset + 4))
+    arr = emnapiTSFN.u32(func + offset + 4)
     index = (func + offset) >>> 2
 // #endif
     Atomics.sub(arr, index, to64('1') as any)
@@ -423,10 +432,10 @@ const emnapiTSFN = {
     const offset = emnapiTSFN.offset.thread_count
     let arr: any, index: number
 // #if MEMORY64
-    arr = new BigUint64Array(emnapiTSFN.ensureBufferFor(func + offset + 8))
+    arr = emnapiTSFN.u64(func + offset + 8)
     index = (func + offset) >>> 3
 // #else
-    arr = new Uint32Array(emnapiTSFN.ensureBufferFor(func + offset + 4))
+    arr = emnapiTSFN.u32(func + offset + 4)
     index = (func + offset) >>> 2
 // #endif
     Atomics.add(arr, index, to64('1') as any)
@@ -435,28 +444,28 @@ const emnapiTSFN = {
     const offset = emnapiTSFN.offset.thread_count
     let arr: any, index: number
 // #if MEMORY64
-    arr = new BigUint64Array(emnapiTSFN.ensureBufferFor(func + offset + 8))
+    arr = emnapiTSFN.u64(func + offset + 8)
     index = (func + offset) >>> 3
 // #else
-    arr = new Uint32Array(emnapiTSFN.ensureBufferFor(func + offset + 4))
+    arr = emnapiTSFN.u32(func + offset + 4)
     index = (func + offset) >>> 2
 // #endif
     Atomics.sub(arr, index, to64('1') as any)
   },
   getState (func: number): number {
-    return Atomics.load(new Int32Array(emnapiTSFN.ensureBufferFor(func + emnapiTSFN.offset.state + 4)), (func + emnapiTSFN.offset.state) >>> 2)
+    return Atomics.load(emnapiTSFN.i32(func + emnapiTSFN.offset.state + 4), (func + emnapiTSFN.offset.state) >>> 2)
   },
   setState (func: number, value: 0 | 1 | 2): void {
-    Atomics.store(new Int32Array(emnapiTSFN.ensureBufferFor(func + emnapiTSFN.offset.state + 4)), (func + emnapiTSFN.offset.state) >>> 2, value)
+    Atomics.store(emnapiTSFN.i32(func + emnapiTSFN.offset.state + 4), (func + emnapiTSFN.offset.state) >>> 2, value)
   },
   getHandlesClosing (func: number): number {
-    return Atomics.load(new Int8Array(emnapiTSFN.ensureBufferFor(func + emnapiTSFN.offset.handles_closing + 1)), (func + emnapiTSFN.offset.handles_closing))
+    return Atomics.load(emnapiTSFN.i8(func + emnapiTSFN.offset.handles_closing + 1), (func + emnapiTSFN.offset.handles_closing))
   },
   setHandlesClosing (func: number, value: 0 | 1): void {
-    Atomics.store(new Int8Array(emnapiTSFN.ensureBufferFor(func + emnapiTSFN.offset.handles_closing + 1)), (func + emnapiTSFN.offset.handles_closing), value)
+    Atomics.store(emnapiTSFN.i8(func + emnapiTSFN.offset.handles_closing + 1), (func + emnapiTSFN.offset.handles_closing), value)
   },
   getDispatchState (func: number): number {
-    return Atomics.load(new Uint32Array(emnapiTSFN.ensureBufferFor(func + emnapiTSFN.offset.dispatch_state + 4)), (func + emnapiTSFN.offset.dispatch_state) >>> 2)
+    return Atomics.load(emnapiTSFN.u32(func + emnapiTSFN.offset.dispatch_state + 4), (func + emnapiTSFN.offset.dispatch_state) >>> 2)
   },
   getContext (func: number): number {
     return emnapiTSFN.loadSizeTypeValue(func + emnapiTSFN.offset.context, false)
@@ -487,19 +496,19 @@ const emnapiTSFN = {
     let arr: any
     if (unsigned) {
 // #if MEMORY64
-      arr = new BigUint64Array(emnapiTSFN.ensureBufferFor(offset + 8))
+      arr = emnapiTSFN.u64(offset + 8)
       ret = Number(Atomics.load(arr, offset >>> 3))
 // #else
-      arr = new Uint32Array(emnapiTSFN.ensureBufferFor(offset + 4))
+      arr = emnapiTSFN.u32(offset + 4)
       ret = Atomics.load(arr, offset >>> 2)
 // #endif
       return ret
     } else {
 // #if MEMORY64
-      arr = new BigInt64Array(emnapiTSFN.ensureBufferFor(offset + 8))
+      arr = emnapiTSFN.i64(offset + 8)
       ret = Number(Atomics.load(arr, offset >>> 3))
 // #else
-      arr = new Int32Array(emnapiTSFN.ensureBufferFor(offset + 4))
+      arr = emnapiTSFN.i32(offset + 4)
       ret = Atomics.load(arr, offset >>> 2)
 // #endif
       return ret
@@ -509,19 +518,19 @@ const emnapiTSFN = {
     let arr: any
     if (unsigned) {
 // #if MEMORY64
-      arr = new BigUint64Array(emnapiTSFN.ensureBufferFor(offset + 8))
+      arr = emnapiTSFN.u64(offset + 8)
       Atomics.store(arr, offset >>> 3, BigInt(value) as any)
 // #else
-      arr = new Uint32Array(emnapiTSFN.ensureBufferFor(offset + 4))
+      arr = emnapiTSFN.u32(offset + 4)
       Atomics.store(arr, offset >>> 2, value)
 // #endif
       return undefined
     } else {
 // #if MEMORY64
-      arr = new BigInt64Array(emnapiTSFN.ensureBufferFor(offset + 8))
+      arr = emnapiTSFN.i64(offset + 8)
       Atomics.store(arr, offset >>> 3, BigInt(value >>> 0) as any)
 // #else
-      arr = new Int32Array(emnapiTSFN.ensureBufferFor(offset + 4))
+      arr = emnapiTSFN.i32(offset + 4)
       Atomics.store(arr, offset >>> 2, value >>> 0)
 // #endif
       return undefined
@@ -545,7 +554,7 @@ const emnapiTSFN = {
 
       const asyncRefAddress = func + emnapiTSFN.offset.async_ref
       const asyncRefOffset = asyncRefAddress >>> 2
-      const arr = new Uint32Array(emnapiTSFN.ensureBufferFor(asyncRefAddress + 4))
+      const arr = emnapiTSFN.u32(asyncRefAddress + 4)
       if (Atomics.load(arr, asyncRefOffset) > 0) {
         Atomics.store(arr, asyncRefOffset, 0)
         __emnapi_runtime_keepalive_pop()
@@ -571,7 +580,7 @@ const emnapiTSFN = {
   },
   emptyQueue (func: number) {
     const drainQueue: number[] = []
-    emnapiTSFN.getMutex(func).execute(() => {
+    emnapiTSFN.mutexExecute(func, () => {
       while (emnapiTSFN.getQueueSize(func) > 0) {
         drainQueue.push(emnapiTSFN.shiftQueue(func))
       }
@@ -595,7 +604,7 @@ const emnapiTSFN = {
     if (emnapiCtx?.isAborted?.()) return
 
     let shouldDelete = false
-    emnapiTSFN.getMutex(func).execute(() => {
+    emnapiTSFN.mutexExecute(func, () => {
       emnapiTSFN.setState(func, State.kClosed)
       shouldDelete = emnapiTSFN.getThreadCount(func) === 0
     })
@@ -674,10 +683,10 @@ const emnapiTSFN = {
     emnapiCtx.openScope(envObject)
     try {
       if (set_closing) {
-        emnapiTSFN.getMutex(func).execute(() => {
+        emnapiTSFN.mutexExecute(func, () => {
           emnapiTSFN.setState(func, State.kClosing)
           if (emnapiTSFN.getMaxQueueSize(func) > 0) {
-            emnapiTSFN.getCond(func).signal()
+            emnapiTSFN.condSignal(func)
           }
         })
       }
@@ -685,7 +694,7 @@ const emnapiTSFN = {
         return
       }
       emnapiTSFN.setHandlesClosing(func, 1)
-      Atomics.store(new Int32Array(emnapiTSFN.ensureBufferFor(func + emnapiTSFN.offset.async_pending + 4)), (func + emnapiTSFN.offset.async_pending) >>> 2, 1)
+      Atomics.store(emnapiTSFN.i32(func + emnapiTSFN.offset.async_pending + 4), (func + emnapiTSFN.offset.async_pending) >>> 2, 1)
       if (emnapiTSFN._dispatching.has(func)) {
         emnapiTSFN._deferredFinalize.add(func)
       } else {
@@ -700,9 +709,7 @@ const emnapiTSFN = {
     let popped_value = false
     let has_more = false
 
-    const mutex = emnapiTSFN.getMutex(func)
-    const cond = emnapiTSFN.getCond(func)
-    mutex.execute(() => {
+    emnapiTSFN.mutexExecute(func, () => {
       if (emnapiTSFN.getState(func) === State.kOpen) {
         let size = emnapiTSFN.getQueueSize(func)
         if (size > 0) {
@@ -710,7 +717,7 @@ const emnapiTSFN = {
           popped_value = true
           const maxQueueSize = emnapiTSFN.getMaxQueueSize(func)
           if (size === maxQueueSize && maxQueueSize > 0) {
-            cond.signal()
+            emnapiTSFN.condSignal(func)
           }
           size--
         }
@@ -718,7 +725,7 @@ const emnapiTSFN = {
           if (emnapiTSFN.getThreadCount(func) === 0) {
             emnapiTSFN.setState(func, State.kClosing)
             if (emnapiTSFN.getMaxQueueSize(func) > 0) {
-              cond.signal()
+              emnapiTSFN.condSignal(func)
             }
             emnapiTSFN.closeHandlesAndMaybeDelete(func, 0)
           }
@@ -785,7 +792,7 @@ const emnapiTSFN = {
     try {
       while (has_more && --iterations_left !== 0 && !emnapiCtx?.isAborted?.() && emnapiTSFN._liveSet.has(func)) {
         Atomics.store(
-          new Uint32Array(emnapiTSFN.ensureBufferFor(dispatchStateAddress + 4)),
+          emnapiTSFN.u32(dispatchStateAddress + 4),
           index,
           1
         )
@@ -797,7 +804,7 @@ const emnapiTSFN = {
           // the state and schedule another drain before rethrowing.
           if (!emnapiCtx?.isAborted?.() && emnapiTSFN._liveSet.has(func)) {
             Atomics.exchange(
-              new Uint32Array(emnapiTSFN.ensureBufferFor(dispatchStateAddress + 4)),
+              emnapiTSFN.u32(dispatchStateAddress + 4),
               index,
               0
             )
@@ -810,7 +817,7 @@ const emnapiTSFN = {
           return
         }
         if (Atomics.exchange(
-          new Uint32Array(emnapiTSFN.ensureBufferFor(dispatchStateAddress + 4)),
+          emnapiTSFN.u32(dispatchStateAddress + 4),
           index,
           0
         ) !== 1) {
@@ -839,7 +846,7 @@ const emnapiTSFN = {
     // once while a previous wakeup is still in flight.
     const scheduled = func + emnapiTSFN.offset.async_u_fd
     const end = Math.max(pending, scheduled) + 4
-    const state = (): Int32Array => new Int32Array(emnapiTSFN.ensureBufferFor(end))
+    const state = (): Int32Array => emnapiTSFN.i32(end)
     if (Atomics.exchange(state(), scheduled >>> 2, 1) !== 0) {
       return
     }
@@ -928,7 +935,7 @@ const emnapiTSFN = {
   },
   send (func: number): void {
     const dispatchStateAddress = func + emnapiTSFN.offset.dispatch_state
-    const current_state = Atomics.or(new Uint32Array(emnapiTSFN.ensureBufferFor(dispatchStateAddress + 4)), dispatchStateAddress >>> 2, 1 << 1)
+    const current_state = Atomics.or(emnapiTSFN.u32(dispatchStateAddress + 4), dispatchStateAddress >>> 2, 1 << 1)
     if ((current_state & 1) === 1) {
       return
     }
@@ -936,14 +943,14 @@ const emnapiTSFN = {
     const pendng = func + emnapiTSFN.offset.async_pending
     // A wakeup is already pending, so this send only needs to leave the queued
     // work in the TSFN queue and let the existing drain pick it up.
-    if (Atomics.load(new Int32Array(emnapiTSFN.ensureBufferFor(pendng + 4)), pendng >>> 2) !== 0) {
+    if (Atomics.load(emnapiTSFN.i32(pendng + 4), pendng >>> 2) !== 0) {
       if (!((typeof ENVIRONMENT_IS_PTHREAD !== 'undefined') && ENVIRONMENT_IS_PTHREAD) && !emnapiTSFN.getHandlesClosing(func)) {
         emnapiTSFN.enqueue(func)
       }
       return
     }
 
-    if (Atomics.exchange(new Int32Array(emnapiTSFN.ensureBufferFor(pendng + 4)), pendng >>> 2, 1) === 0) {
+    if (Atomics.exchange(emnapiTSFN.i32(pendng + 4), pendng >>> 2, 1) === 0) {
       if ((typeof ENVIRONMENT_IS_PTHREAD !== 'undefined') && ENVIRONMENT_IS_PTHREAD) {
         // Worker threads only post a wakeup token. Main-thread draining is
         // serialized by enqueue() once the message is received.
@@ -1108,8 +1115,7 @@ export function napi_acquire_threadsafe_function (func: number): napi_status {
   }
   from64('func')
 
-  const mutex = emnapiTSFN.getMutex(func)
-  return mutex.execute(() => {
+  return emnapiTSFN.mutexExecute(func, () => {
     if (emnapiTSFN.getState(func) === State.kOpen) {
       emnapiTSFN.addThreadCount(func)
       return napi_status.napi_ok
@@ -1126,10 +1132,8 @@ export function napi_release_threadsafe_function (func: number, mode: napi_threa
   }
   from64('func')
 
-  const mutex = emnapiTSFN.getMutex(func)
-  const cond = emnapiTSFN.getCond(func)
   let shouldDelete = false
-  const ret = mutex.execute(() => {
+  const ret = emnapiTSFN.mutexExecute(func, () => {
     if (emnapiTSFN.getThreadCount(func) === 0) {
       return napi_status.napi_invalid_arg
     }
@@ -1142,7 +1146,7 @@ export function napi_release_threadsafe_function (func: number, mode: napi_threa
           emnapiTSFN.setState(func, State.kClosing)
         }
         if (emnapiTSFN.getState(func) === State.kClosing && emnapiTSFN.getMaxQueueSize(func) > 0) {
-          cond.signal()
+          emnapiTSFN.condSignal(func)
         }
 
         emnapiTSFN.send(func)
@@ -1173,7 +1177,7 @@ export function napi_unref_threadsafe_function (env: napi_env, func: number): na
   from64('func')
   const asyncRefAddress = func + emnapiTSFN.offset.async_ref
   const asyncRefOffset = asyncRefAddress >>> 2
-  const arr = new Uint32Array(emnapiTSFN.ensureBufferFor(asyncRefAddress + 4))
+  const arr = emnapiTSFN.u32(asyncRefAddress + 4)
   const currentValue = Atomics.load(arr, asyncRefOffset)
   if (currentValue > 0) {
     Atomics.store(arr, asyncRefOffset, currentValue - 1)
@@ -1197,7 +1201,7 @@ export function napi_ref_threadsafe_function (env: napi_env, func: number): napi
   from64('func')
   const asyncRefAddress = func + emnapiTSFN.offset.async_ref
   const asyncRefOffset = asyncRefAddress >>> 2
-  const arr = new Uint32Array(emnapiTSFN.ensureBufferFor(asyncRefAddress + 4))
+  const arr = emnapiTSFN.u32(asyncRefAddress + 4)
   const currentValue = Atomics.load(arr, asyncRefOffset)
   if (!currentValue) {
     __emnapi_runtime_keepalive_push()
