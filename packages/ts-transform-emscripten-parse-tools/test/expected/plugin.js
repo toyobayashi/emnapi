@@ -1,8 +1,3 @@
-var HEAP_DATA_VIEW;
-function GET_HEAP_DATA_VIEW() {
-    var buffer = emnapiPluginCtx.wasmMemory.buffer;
-    return HEAP_DATA_VIEW !== undefined && HEAP_DATA_VIEW.buffer === buffer ? HEAP_DATA_VIEW : (HEAP_DATA_VIEW = new DataView(buffer));
-}
 // The following forms are copied from actual emnapi sources:
 // function.ts, value/convert2napi.ts, wrap.ts, core/init.ts,
 // core/async-work.ts, threadsafe-function.ts, string.ts, v8/number.ts,
