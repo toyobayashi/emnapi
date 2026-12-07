@@ -21,7 +21,7 @@ import {
   createSyntheticCommentStore,
   createTsCompat,
   normalizeSyntheticRanges,
-  preserveBinaryPlusLineBreaks,
+  preserveSourceLineBreaks,
   preserveNumericLiteralText,
   preserveNodeMetadata,
   preserveTextRange,
@@ -106,7 +106,7 @@ function printWithParseToolsComments (api: API, sourceFile: SourceFile): string 
   visit(sourceFile)
 
   const code = api.printer.printFile(sourceFile, { emitContext })
-  return preserveBinaryPlusLineBreaks(api, sourceFile, code)
+  return preserveSourceLineBreaks(api, sourceFile, code)
 }
 
 export interface BaseTransformOptions {

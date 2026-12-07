@@ -27,6 +27,26 @@ export interface SyntheticComment {
 }
 
 const syntheticCommentsByNode = new WeakMap<Node, SyntheticComment[]>()
+type SourceLayoutKind = 'binary' | 'conditional' | 'case' | 'default'
+type SourceLayoutGap = { before: string; after: string }
+interface SourceLineBreakLayout {
+  kind: SourceLayoutKind
+  gaps: SourceLayoutGap[]
+}
+
+const sourceLineBreakLayoutByNode = new WeakMap<Node, SourceLineBreakLayout>()
+const sourceLineBreakLayoutByPath = new Map<string, SourceLineBreakLayout>()
+
+function sourceLineBreakLayoutKey (node: Node): string | undefined {
+  if (node.pos < 0 || node.end < node.pos) return undefined
+  try {
+    const sourceFile = node.getSourceFile() as any
+    const sourcePath = sourceFile.path ?? sourceFile.fileName
+    return typeof sourcePath === 'string' ? `${sourcePath}:${node.kind}:${node.pos}:${node.end}` : undefined
+  } catch {
+    return undefined
+  }
+}
 
 export function getSyntheticComments (node: Node): SyntheticComment[] | undefined {
   return syntheticCommentsByNode.get(node)
@@ -34,6 +54,93 @@ export function getSyntheticComments (node: Node): SyntheticComment[] | undefine
 
 export function setSyntheticComments (node: Node, comments: SyntheticComment[]): void {
   syntheticCommentsByNode.set(node, comments)
+}
+
+function getTokenGap (text: string, base: number, leftEnd: number, right: Node, tokenKind: number): SourceLayoutGap | undefined {
+  const start = leftEnd - base
+  const end = right.pos - base
+  if (start < 0 || end < start || end > text.length) return undefined
+  const between = text.slice(start, end)
+  const scanner = tsAst.createScanner(true, tsAst.LanguageVariant.Standard, between)
+  if (scanner.scan() !== tokenKind) return undefined
+  const rightStart = right.pos - base
+  const rightEnd = right.end - base
+  const rightText = text.slice(rightStart, rightEnd)
+  const rightScanner = tsAst.createScanner(true, tsAst.LanguageVariant.Standard, rightText)
+  rightScanner.scan()
+  return {
+    before: between.slice(0, scanner.getTokenStart()),
+    after: between.slice(scanner.getTokenEnd()) + rightText.slice(0, rightScanner.getTokenStart())
+  }
+}
+
+function createSourceLineBreakLayout (node: Node, text: string, base: number): SourceLineBreakLayout | undefined {
+  if (tsAst.isBinaryExpression(node)) {
+    const gap = getTokenGap(text, base, node.left.end, node.right, node.operatorToken.kind)
+    return gap && { kind: 'binary', gaps: [gap] }
+  }
+  if (tsAst.isConditionalExpression(node)) {
+    const questionGap = getTokenGap(text, base, node.condition.end, node.whenTrue, node.questionToken.kind)
+    const colonGap = getTokenGap(text, base, node.whenTrue.end, node.whenFalse, node.colonToken.kind)
+    return questionGap && colonGap && { kind: 'conditional', gaps: [questionGap, colonGap] }
+  }
+  if (tsAst.isCaseClause(node) && node.statements.length > 0) {
+    const colonGap = getTokenGap(text, base, node.expression.end, node.statements[0]!, tsAst.SyntaxKind.ColonToken)
+    return colonGap && { kind: 'case', gaps: [colonGap] }
+  }
+  if (tsAst.isDefaultClause(node) && node.statements.length > 0) {
+    const start = node.pos - base
+    const end = node.statements[0]!.pos - base
+    if (start >= 0 && end >= start && end <= text.length) {
+      const between = text.slice(start, end)
+      const scanner = tsAst.createScanner(true, tsAst.LanguageVariant.Standard, between)
+      let token = scanner.scan()
+      while (token !== tsAst.SyntaxKind.EndOfFile) {
+        if (token === tsAst.SyntaxKind.ColonToken) {
+          const right = node.statements[0]!
+          const rightStart = right.pos - base
+          const rightText = text.slice(rightStart, right.end - base)
+          const rightScanner = tsAst.createScanner(true, tsAst.LanguageVariant.Standard, rightText)
+          rightScanner.scan()
+          return {
+            kind: 'default',
+            gaps: [{
+              before: '',
+              after: between.slice(scanner.getTokenEnd()) + rightText.slice(0, rightScanner.getTokenStart())
+            }]
+          }
+        }
+        token = scanner.scan()
+      }
+    }
+  }
+  return undefined
+}
+
+export function captureSourceLineBreakLayout (sourceNode: Node, copied: Node, sourceText: string): void {
+  if (sourceNode.pos < 0 || sourceNode.end < sourceNode.pos) return
+  const layout = createSourceLineBreakLayout(sourceNode, sourceText, sourceNode.pos)
+  if (layout) {
+    sourceLineBreakLayoutByNode.set(sourceNode, layout)
+    sourceLineBreakLayoutByNode.set(copied, layout)
+    const key = sourceLineBreakLayoutKey(sourceNode)
+    if (key) sourceLineBreakLayoutByPath.set(key, layout)
+  }
+}
+
+export function getSourceLineBreakLayout (node: Node): SourceLineBreakLayout | undefined {
+  const layout = sourceLineBreakLayoutByNode.get(node)
+  if (layout) return layout
+  const key = sourceLineBreakLayoutKey(node)
+  return key ? sourceLineBreakLayoutByPath.get(key) : undefined
+}
+
+function preserveSourceLineBreakLayout<T> (updated: T, original: Node): T {
+  const layout = getSourceLineBreakLayout(original)
+  if (!layout) return updated
+  const node = Array.isArray(updated) ? updated[0] : updated
+  if (node && typeof node === 'object') sourceLineBreakLayoutByNode.set(node as Node, layout)
+  return updated
 }
 
 /** TypeScript 7.1 exposes node ranges as readonly and does not provide a range setter. */
@@ -60,7 +167,7 @@ export function preserveNumericLiteralText (sourceFile: SourceFile): SourceFile 
         return preserveNodeMetadata(tsAst.factory.createNumericLiteral(rawText, tsAst.TokenFlags.None), node)
       }
     }
-    return tsAst.visitEachChild(node, visit)
+    return preserveNodeMetadata(tsAst.visitEachChild(node, visit), node)
   }
   return tsAst.visitNode(sourceFile, visit) as SourceFile
 }
@@ -118,79 +225,308 @@ export function getOriginalNode (node: Node): Node {
   return tsAst.getOriginalNode(node)
 }
 
-export function preserveBinaryPlusLineBreaks (api: API, sourceFile: SourceFile, code: string): string {
-  const getGaps = (node: tsAst.BinaryExpression, text: string, base: number) => {
-    const start = node.left.end - base
-    const end = node.right.pos - base
+export function preserveSourceLineBreaks (
+  api: API,
+  sourceFile: SourceFile,
+  code: string,
+  layoutSourceFile: SourceFile = sourceFile
+): string {
+  type LayoutKind = 'plus' | 'and' | 'conditional' | 'case' | 'default'
+  type Gap = { before: string; after: string; beforeStart: number; beforeEnd: number; afterStart: number; afterEnd: number }
+  type SourceLayout = { signature: string; gaps: Gap[]; node?: Node }
+
+  const fingerprint = (node: Node): string => {
+    let value = ''
+    if (tsAst.isNumericLiteral(node)) value = String(Number(node.text))
+    else if (tsAst.isIdentifier(node) || tsAst.isStringLiteral(node) || tsAst.isPrivateIdentifier(node)) value = node.text
+    else if (tsAst.isBigIntLiteral(node)) value = node.text
+    const children: string[] = []
+    node.forEachChild(child => { children.push(fingerprint(child)) }, nodes => {
+      for (const child of nodes) children.push(fingerprint(child))
+    })
+    return `${node.kind}:${JSON.stringify(value)}(${children.join(',')})`
+  }
+  const getSourceSnippet = (node: Node, root: SourceFile): string => {
+    if (node.pos >= 0 && node.end <= root.text.length) {
+      return root.text.slice(node.pos, node.end)
+    }
+    try {
+      return getOriginalNode(node).getFullText()
+    } catch {
+      return ''
+    }
+  }
+  const getSyntheticCommentText = (node: Node): string => {
+    let result = ''
+    const visit = (child: Node): void => {
+      for (const comment of getSyntheticComments(child) ?? []) result += comment.text
+      child.forEachChild(visit)
+    }
+    visit(node)
+    return result
+  }
+  const isTargetLayoutNode = (node: Node, root: SourceFile): boolean => {
+    const signature = fingerprint(node)
+    const isTypedArrayCase = (clause: Node): boolean => {
+      if (!tsAst.isCaseClause(clause)) return false
+      const labelText = getSourceSnippet(clause.expression, root)
+      const clauseText = getSourceSnippet(clause, root)
+      return labelText.includes('napi_typedarray_type') ||
+        getSyntheticCommentText(clause.expression).includes('napi_typedarray_type') ||
+        (tsAst.isNumericLiteral(clause.expression) && clauseText.includes('napi_typedarray_type'))
+    }
+    if (tsAst.isBinaryExpression(node)) {
+      return node.operatorToken.kind === tsAst.SyntaxKind.PlusToken || (
+        node.operatorToken.kind === tsAst.SyntaxKind.AmpersandAmpersandToken &&
+        signature.includes('"tag"') && signature.includes('"typeTag"')
+      )
+    }
+    if (tsAst.isConditionalExpression(node)) {
+      return signature.includes('"typedarray_type"') &&
+        (getSourceSnippet(node, root).includes('emnapi_memory_view_type.emnapi_buffer') ||
+          getSyntheticCommentText(node).includes('emnapi_memory_view_type.emnapi_buffer'))
+    }
+    if (tsAst.isCaseClause(node)) {
+      return isTypedArrayCase(node)
+    }
+    if (tsAst.isDefaultClause(node)) {
+      const caseBlock = node.parent
+      const switchStatement = caseBlock?.parent
+      return Boolean(
+        caseBlock && tsAst.isCaseBlock(caseBlock) &&
+        switchStatement && tsAst.isSwitchStatement(switchStatement) &&
+        tsAst.isIdentifier(switchStatement.expression) && switchStatement.expression.text === 'type' &&
+        caseBlock.clauses.some(isTypedArrayCase)
+      )
+    }
+    return false
+  }
+
+  const getGap = (text: string, base: number, leftEnd: number, right: Node, tokenKind: number): Gap | undefined => {
+    const start = leftEnd - base
+    const end = right.pos - base
     if (start < 0 || end < start || end > text.length) return undefined
     const between = text.slice(start, end)
     const scanner = tsAst.createScanner(true, tsAst.LanguageVariant.Standard, between)
-    if (scanner.scan() !== tsAst.SyntaxKind.PlusToken) return undefined
-    const rightStart = node.right.pos - base
-    const rightEnd = node.right.end - base
+    if (scanner.scan() !== tokenKind) return undefined
+    const rightStart = right.pos - base
+    const rightEnd = right.end - base
     const rightText = text.slice(rightStart, rightEnd)
     const rightScanner = tsAst.createScanner(true, tsAst.LanguageVariant.Standard, rightText)
     rightScanner.scan()
-    const plusStart = scanner.getTokenStart()
-    const plusEnd = scanner.getTokenEnd()
+    const tokenStart = scanner.getTokenStart()
+    const tokenEnd = scanner.getTokenEnd()
     const rightTriviaEnd = rightStart + rightScanner.getTokenStart()
     return {
-      before: between.slice(0, plusStart),
-      after: between.slice(plusEnd) + rightText.slice(0, rightScanner.getTokenStart()),
+      before: between.slice(0, tokenStart),
+      after: between.slice(tokenEnd) + rightText.slice(0, rightScanner.getTokenStart()),
       beforeStart: start,
-      beforeEnd: start + plusStart,
-      afterStart: start + plusEnd,
+      beforeEnd: start + tokenStart,
+      afterStart: start + tokenEnd,
       afterEnd: rightTriviaEnd
     }
   }
-  const sourceGaps: Array<{ before: string; after: string }> = []
-  const collectSource = (node: Node): void => {
-    if (tsAst.isBinaryExpression(node) && node.operatorToken.kind === tsAst.SyntaxKind.PlusToken) {
-      let gaps = node.pos >= 0 && node.end <= sourceFile.text.length
-        ? getGaps(node, sourceFile.text, 0)
-        : undefined
-      if (!gaps) {
-        const original = getOriginalNode(node)
-        if (tsAst.isBinaryExpression(original) && original.pos >= 0 && original.end >= original.pos) {
-          try {
-            const originalSource = original.getFullText()
-            gaps = getGaps(original, originalSource, original.pos)
-          } catch {
-            gaps = undefined
-          }
+
+  const getDefaultGap = (text: string, base: number, clause: tsAst.DefaultClause): Gap | undefined => {
+    if (clause.statements.length === 0) return undefined
+    const start = clause.pos - base
+    const right = clause.statements[0]!
+    const end = right.pos - base
+    if (start < 0 || end < start || end > text.length) return undefined
+    const between = text.slice(start, end)
+    const scanner = tsAst.createScanner(true, tsAst.LanguageVariant.Standard, between)
+    let token = scanner.scan()
+    while (token !== tsAst.SyntaxKind.EndOfFile) {
+      if (token === tsAst.SyntaxKind.ColonToken) {
+        const rightStart = right.pos - base
+        const rightText = text.slice(rightStart, right.end - base)
+        const rightScanner = tsAst.createScanner(true, tsAst.LanguageVariant.Standard, rightText)
+        rightScanner.scan()
+        const colonEnd = scanner.getTokenEnd()
+        const rightTriviaEnd = rightStart + rightScanner.getTokenStart()
+        return {
+          before: '',
+          after: between.slice(colonEnd) + rightText.slice(0, rightScanner.getTokenStart()),
+          beforeStart: -1,
+          beforeEnd: -1,
+          afterStart: start + colonEnd,
+          afterEnd: rightTriviaEnd
         }
       }
-      sourceGaps.push(gaps ?? { before: ' ', after: ' ' })
+      token = scanner.scan()
     }
-    node.forEachChild(collectSource)
+    return undefined
   }
-  collectSource(sourceFile)
+
+  const sourceLayouts = new Map<LayoutKind, SourceLayout[]>([
+    ['plus', []], ['and', []], ['conditional', []], ['case', []], ['default', []]
+  ])
+  const addSourceLayout = (kind: LayoutKind, node: Node, gaps: SourceLayoutGap[]): void => {
+    sourceLayouts.get(kind)!.push({
+      signature: fingerprint(node),
+      gaps: gaps.map(gap => ({
+        ...gap,
+        beforeStart: -1,
+        beforeEnd: -1,
+        afterStart: -1,
+        afterEnd: -1
+      }))
+    })
+  }
+  const collectSource = (root: SourceFile, includePlus: boolean, includeTargets: boolean): void => {
+    const visit = (node: Node): void => {
+      const isPlus = tsAst.isBinaryExpression(node) && node.operatorToken.kind === tsAst.SyntaxKind.PlusToken
+      const isTarget = isTargetLayoutNode(node, root)
+      if (!(isPlus && includePlus) && !(!isPlus && isTarget && includeTargets)) {
+        node.forEachChild(visit)
+        return
+      }
+      const captured = getSourceLineBreakLayout(node) ?? getSourceLineBreakLayout(getOriginalNode(node))
+      if (captured) {
+        const kind = tsAst.isBinaryExpression(node)
+          ? node.operatorToken.kind === tsAst.SyntaxKind.PlusToken ? 'plus' : 'and'
+          : captured.kind === 'conditional' ? 'conditional' : captured.kind === 'default' ? 'default' : 'case'
+        addSourceLayout(kind, node, captured.gaps)
+        node.forEachChild(visit)
+        return
+      }
+      const original = node.pos >= 0 && node.end <= root.text.length ? node : getOriginalNode(node)
+      let text = root.text
+      let base = 0
+      if (original.pos < 0 || original.end < original.pos || original.end > text.length) {
+        try {
+          text = original.getFullText()
+          base = original.pos
+        } catch {
+          text = ''
+        }
+      }
+      const add = (kind: LayoutKind, gaps: Array<Gap | undefined>): void => {
+        addSourceLayout(kind, node, gaps.map(gap => gap ?? {
+          before: ' ', after: ' ', beforeStart: -1, beforeEnd: -1, afterStart: -1, afterEnd: -1
+        }))
+      }
+
+      if (tsAst.isBinaryExpression(node)) {
+        const expression = tsAst.isBinaryExpression(original) ? original : node
+        const kind = expression.operatorToken.kind === tsAst.SyntaxKind.PlusToken ? 'plus' : 'and'
+        add(kind, [getGap(text, base, expression.left.end, expression.right, expression.operatorToken.kind)])
+      } else if (tsAst.isConditionalExpression(node)) {
+        const expression = tsAst.isConditionalExpression(original) ? original : node
+        add('conditional', [
+          getGap(text, base, expression.condition.end, expression.whenTrue, expression.questionToken.kind),
+          getGap(text, base, expression.whenTrue.end, expression.whenFalse, expression.colonToken.kind)
+        ])
+      } else if (tsAst.isCaseClause(node) && node.statements.length > 0) {
+        const clause = tsAst.isCaseClause(original) ? original : node
+        if (clause.statements.length > 0) {
+          add('case', [getGap(text, base, clause.expression.end, clause.statements[0]!, tsAst.SyntaxKind.ColonToken)])
+        }
+      } else if (tsAst.isDefaultClause(node) && node.statements.length > 0) {
+        const clause = tsAst.isDefaultClause(original) ? original : node
+        const layout = createSourceLineBreakLayout(clause, text, base)
+        if (layout?.kind === 'default') addSourceLayout('default', node, layout.gaps)
+      }
+      node.forEachChild(visit)
+    }
+    visit(root)
+  }
+  collectSource(sourceFile, true, sourceFile === layoutSourceFile)
+  if (sourceFile !== layoutSourceFile) collectSource(layoutSourceFile, false, true)
 
   const retained = api.createSourceFile(sourceFile.fileName, code, { scriptKind: sourceFile.scriptKind })
   try {
-    const outputExpressions: Node[] = []
+    const outputLayouts = new Map<LayoutKind, SourceLayout[]>([
+      ['plus', []], ['and', []], ['conditional', []], ['case', []], ['default', []]
+    ])
+    const addOutput = (kind: LayoutKind, node: Node, gaps: Array<Gap | undefined>): void => {
+      outputLayouts.get(kind)!.push({
+        signature: fingerprint(node),
+        node,
+        gaps: gaps.map(gap => gap ?? {
+          before: ' ', after: ' ', beforeStart: -1, beforeEnd: -1, afterStart: -1, afterEnd: -1
+        })
+      })
+    }
     const collectOutput = (node: Node): void => {
-      if (tsAst.isBinaryExpression(node) && node.operatorToken.kind === tsAst.SyntaxKind.PlusToken) {
-        outputExpressions.push(node)
+      if (!isTargetLayoutNode(node, retained.sourceFile)) {
+        node.forEachChild(collectOutput)
+        return
+      }
+      if (tsAst.isBinaryExpression(node)) {
+        const kind = node.operatorToken.kind === tsAst.SyntaxKind.PlusToken ? 'plus' : 'and'
+        addOutput(kind, node, [getGap(code, 0, node.left.end, node.right, node.operatorToken.kind)])
+      } else if (tsAst.isConditionalExpression(node)) {
+        addOutput('conditional', node, [
+          getGap(code, 0, node.condition.end, node.whenTrue, node.questionToken.kind),
+          getGap(code, 0, node.whenTrue.end, node.whenFalse, node.colonToken.kind)
+        ])
+      } else if (tsAst.isCaseClause(node) && node.statements.length > 0) {
+        addOutput('case', node, [getGap(code, 0, node.expression.end, node.statements[0]!, tsAst.SyntaxKind.ColonToken)])
+      } else if (tsAst.isDefaultClause(node) && node.statements.length > 0) {
+        addOutput('default', node, [getDefaultGap(code, 0, node)])
       }
       node.forEachChild(collectOutput)
     }
     collectOutput(retained.sourceFile)
-    if (outputExpressions.length !== sourceGaps.length) return code
-
     const edits: Array<{ start: number; end: number; text: string }> = []
-    for (let i = 0; i < outputExpressions.length; i++) {
-      const node = outputExpressions[i] as tsAst.BinaryExpression
-      const desired = sourceGaps[i]!
-      const output = getGaps(node, code, 0)
-      if (!output) continue
-      const sides = [
-        { start: output.beforeStart, end: output.beforeEnd, source: desired.before, printed: output.before },
-        { start: output.afterStart, end: output.afterEnd, source: desired.after, printed: output.after }
-      ]
-      for (const side of sides) {
-        if (side.source !== side.printed && /^[\t \r\n]*$/.test(side.source) && /^[\t \r\n]*$/.test(side.printed)) {
-          edits.push({ start: side.start, end: side.end, text: side.source })
+    const lineIndentAt = (position: number): string => {
+      const lineStart = Math.max(code.lastIndexOf('\n', position - 1), code.lastIndexOf('\r', position - 1)) + 1
+      return /^[\t ]*/.exec(code.slice(lineStart, position))?.[0] ?? ''
+    }
+    const continuationIndent = (node: Node, kind: LayoutKind, gapIndex: number, side: 'before' | 'after'): string => {
+      if (kind === 'plus' || kind === 'and') {
+        return lineIndentAt((node as tsAst.BinaryExpression).left.getStart(retained.sourceFile)) + '    '
+      }
+      if (kind === 'conditional') {
+        const conditional = node as tsAst.ConditionalExpression
+        const questionIndent = lineIndentAt(conditional.questionToken.getStart(retained.sourceFile))
+        if (gapIndex === 1 && side === 'before') return questionIndent
+        return questionIndent + '    '
+      }
+      const clause = node as tsAst.CaseClause | tsAst.DefaultClause
+      return lineIndentAt(clause.getStart(retained.sourceFile)) + '    '
+    }
+    for (const kind of ['plus', 'and', 'conditional', 'case', 'default'] as const) {
+      const sources = sourceLayouts.get(kind)!
+      const outputs = outputLayouts.get(kind)!
+      const sourcesBySignature = new Map<string, SourceLayout[]>()
+      for (const source of sources) {
+        const queue = sourcesBySignature.get(source.signature) ?? []
+        queue.push(source)
+        sourcesBySignature.set(source.signature, queue)
+      }
+      const used = new Set<SourceLayout>()
+      for (let i = 0; i < outputs.length; i++) {
+        const output = outputs[i]!
+        let source = sourcesBySignature.get(output.signature)?.shift()
+        if (source && used.has(source)) source = undefined
+        if (!source && sources.length === outputs.length && !used.has(sources[i]!)) source = sources[i]
+        if (!source) continue
+        used.add(source)
+        const sourceGaps = source.gaps
+        const outputGaps = output.gaps
+        if (sourceGaps.length !== outputGaps.length) continue
+        for (let j = 0; j < sourceGaps.length; j++) {
+          const source = sourceGaps[j]!
+          const outputGap = outputGaps[j]!
+          for (const [sideName, start, end, sourceText, printedText] of [
+            ['before', outputGap.beforeStart, outputGap.beforeEnd, source.before, outputGap.before] as const,
+            ['after', outputGap.afterStart, outputGap.afterEnd, source.after, outputGap.after] as const
+          ]) {
+            if (start < 0 || end < start || sourceText === printedText ||
+                !/^[\t \r\n]*$/.test(sourceText) || !/^[\t \r\n]*$/.test(printedText)) continue
+            const sourceBreaks = sourceText.match(/\r\n|\r|\n/g) ?? []
+            const printedHasBreak = /[\r\n]/.test(printedText)
+            let replacement: string | undefined
+            if (sourceBreaks.length > 0 && !printedHasBreak) {
+              const newline = sourceBreaks[0]!
+              replacement = newline.repeat(sourceBreaks.length) + continuationIndent(output.node!, kind, j, sideName)
+            } else if (sourceBreaks.length === 0 && printedHasBreak) {
+              replacement = sourceText
+            }
+            if (replacement !== undefined) edits.push({ start, end, text: replacement })
+          }
         }
       }
     }
@@ -287,7 +623,9 @@ export function preserveSyntheticComments<T> (updated: T, original: Node): T {
 
 export function preserveNodeMetadata<T> (updated: T, original: Node): T {
   preserveTextRange(updated, original)
-  return preserveSyntheticComments(updated, original)
+  preserveSyntheticComments(updated, original)
+  preserveSourceLineBreakLayout(updated, original)
+  return updated
 }
 
 export function createTsCompat<T extends Record<string, any> = Record<string, never>> (

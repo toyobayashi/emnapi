@@ -22,6 +22,7 @@ import { SymbolFlags } from 'typescript/sync'
 import * as tsAst from 'typescript/ast'
 import {
   addSyntheticTrailingComment,
+  captureSourceLineBreakLayout,
   createTsCompat,
   getConstantValue,
   getSyntheticComments,
@@ -104,7 +105,9 @@ function preserveLeadingComments (original: Node, copied: Node, seenRanges: Set<
   let comments: Array<{ kind: number; text: string; leading: true; hasTrailingNewLine: boolean; sourcePos: number; sourceEnd: number }>
   try {
     const sourceNode = getOriginalNode(original)
-    const trivia = sourceNode.getFullText().slice(0, sourceNode.getLeadingTriviaWidth())
+    const fullText = sourceNode.getFullText()
+    captureSourceLineBreakLayout(sourceNode, copied, fullText)
+    const trivia = fullText.slice(0, sourceNode.getLeadingTriviaWidth())
     comments = [...trivia.matchAll(/\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/g)].flatMap(match => {
       const comment = match[0]
       const sourcePos = sourceNode.pos + match.index!

@@ -12,7 +12,7 @@ import {
   findPrintedSnippet,
   normalizeSyntheticRanges,
   preserveNodeMetadata,
-  preserveBinaryPlusLineBreaks,
+  preserveSourceLineBreaks,
   preserveNumericLiteralText,
   type TransformationContext,
   type TransformerFactory
@@ -104,12 +104,12 @@ function preserveTrailingComments (sourceFile: ts.SourceFile, code: string): str
   return code
 }
 
-function printTransformedFile (api: API, sourceFile: ts.SourceFile): string {
+function printTransformedFile (api: API, sourceFile: ts.SourceFile, layoutSourceFile: ts.SourceFile = sourceFile): string {
   const normalizeNode = (node: ts.Node): ts.Node => {
     if (ts.isNonNullExpression(node)) {
       return preserveNodeMetadata(ts.visitNode(node.expression, normalizeNode) ?? node.expression, node)
     }
-    return ts.visitEachChild(node, normalizeNode)
+    return preserveNodeMetadata(ts.visitEachChild(node, normalizeNode), node)
   }
   sourceFile = ts.visitNode(sourceFile, normalizeNode) as ts.SourceFile
   sourceFile = preserveNumericLiteralText(sourceFile)
@@ -140,7 +140,7 @@ function printTransformedFile (api: API, sourceFile: ts.SourceFile): string {
   visitComments(sourceFile)
 
   const printed = api.printer.printFile(sourceFile, { emitContext })
-  const code = preserveBinaryPlusLineBreaks(api, sourceFile, printed)
+  const code = preserveSourceLineBreaks(api, sourceFile, printed, layoutSourceFile)
   return preserveTrailingComments(sourceFile, preserveEmscriptenJsDoc(api, sourceFile, code))
 }
 
@@ -196,6 +196,7 @@ function applyTransformers (
 export function rollupTypescript (options: RollupTypescriptOptions = {}): Plugin {
   const tsconfigPath = path.resolve(options.tsconfig ?? 'tsconfig.json')
   const transformedFiles = new Map<string, string>()
+  const originalSourceTexts = new Map<string, string>()
   const retainedSourceFiles: Array<{ dispose: () => void }> = []
   let api: API | undefined
   let originalSnapshot: Snapshot | undefined
@@ -225,6 +226,7 @@ export function rollupTypescript (options: RollupTypescriptOptions = {}): Plugin
     },
     buildStart () {
       transformedFiles.clear()
+      originalSourceTexts.clear()
       api = new API({ cwd: path.dirname(tsconfigPath), fs: fileSystem })
 
       const original = createSnapshotProgram(api, tsconfigPath, options.compilerOptions, inputFiles)
@@ -240,8 +242,9 @@ export function rollupTypescript (options: RollupTypescriptOptions = {}): Plugin
         if (!isTypeScriptSource(fileName) || fileName.split(path.sep).includes('node_modules')) continue
         const sourceFile = original.program.getSourceFile(fileName)
         if (!sourceFile || sourceFile.isDeclarationFile) continue
+        originalSourceTexts.set(canonicalPath(fileName), sourceFile.text)
         const transformed = applyTransformers(sourceFile, original.program, options.transformers?.before ?? [], createSourceFile)
-        const code = printTransformedFile(api, transformed)
+        const code = printTransformedFile(api, transformed, sourceFile)
         transformedFiles.set(canonicalPath(fileName), code)
         this.addWatchFile(fileName)
       }
@@ -303,6 +306,16 @@ export function rollupTypescript (options: RollupTypescriptOptions = {}): Plugin
         }
       }
       if (code === undefined) this.error(`TypeScript did not emit JavaScript for ${fileName}`)
+      const emittedSourceFile = program.getSourceFile(fileName)
+      const originalSourceText = originalSourceTexts.get(canonicalPath(fileName))
+      if (api && emittedSourceFile && originalSourceText !== undefined) {
+        const retainedOriginalSource = api.createSourceFile(fileName, originalSourceText)
+        try {
+          code = preserveSourceLineBreaks(api, emittedSourceFile, code, retainedOriginalSource.sourceFile)
+        } finally {
+          retainedOriginalSource.dispose()
+        }
+      }
       return { code, map: map ?? null }
     },
     closeBundle () {
@@ -317,6 +330,7 @@ export function rollupTypescript (options: RollupTypescriptOptions = {}): Plugin
       program = undefined
       parsed = undefined
       api = undefined
+      originalSourceTexts.clear()
     }
   }
   return plugin
