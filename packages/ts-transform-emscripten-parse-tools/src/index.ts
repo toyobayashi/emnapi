@@ -13,10 +13,12 @@ import type {
 import type { Program, Checker as TypeChecker } from 'typescript/sync'
 import {
   addSyntheticTrailingComment,
+  captureSourceLineBreakLayout,
   createTsCompat,
   getTypeChecker,
   getSymbolAtLocation,
   resolveDeclaration,
+  setNodeTextRange,
   type NodeFactory,
   type TransformationContext,
   type VisitResult,
@@ -27,8 +29,32 @@ import { getDefaultBaseOptions, type BaseTransformOptions } from '@emnapi/ts-tra
 
 const ts = createTsCompat({ addSyntheticTrailingComment })
 
-function cloneNode<T extends Node> (node: T, _factory?: NodeFactory): T {
-  return ts.getSynthesizedDeepClone(node)
+function cloneNode<T extends Node> (node: T, sourceText: string): T {
+  const clone = ts.getSynthesizedDeepClone(node)
+  const captureLayouts = (original: Node, copied: Node): void => {
+    captureSourceLineBreakLayout(original, copied, sourceText)
+    const originalChildren: Node[] = []
+    const copiedChildren: Node[] = []
+    original.forEachChild(child => { originalChildren.push(child) }, nodes => {
+      for (const child of nodes) originalChildren.push(child)
+    })
+    copied.forEachChild(child => { copiedChildren.push(child) }, nodes => {
+      for (const child of nodes) copiedChildren.push(child)
+    })
+    for (let i = 0; i < Math.min(originalChildren.length, copiedChildren.length); i++) {
+      captureLayouts(originalChildren[i]!, copiedChildren[i]!)
+    }
+  }
+  const resetRanges = (current: Node): void => {
+    setNodeTextRange(current, -1, -1)
+    current.forEachChild(resetRanges, nodes => {
+      setNodeTextRange(nodes, -1, -1)
+      for (const child of nodes) resetRanges(child)
+    })
+  }
+  captureLayouts(node, clone)
+  resetRanges(clone)
+  return clone
 }
 
 function createSourceFile (context: TransformationContext, fileName: string, sourceText: string, scriptKind: number): SourceFile {
@@ -135,7 +161,7 @@ function getDataViewSetMethod (defines: Record<string, any>, type: Type): string
   }
 }
 
-function parseExpression (input: string, program: Program, factory: NodeFactory | undefined, context: TransformationContext): Expression {
+function parseExpression (input: string, program: Program, _factory: NodeFactory | undefined, context: TransformationContext): Expression {
   let expressions = parsedExpressionsByProgram.get(program)
   if (!expressions) {
     expressions = new Map()
@@ -147,7 +173,7 @@ function parseExpression (input: string, program: Program, factory: NodeFactory 
     expression = (sourceFile.statements[0] as ExpressionStatement).expression
     expressions.set(input, expression)
   }
-  return cloneNode(expression, factory)
+  return cloneNode(expression, input)
 }
 
 function byteOffsetParameter (factory: NodeFactory, defines: Record<string, any>, param: Expression, checker: TypeChecker, program: Program, context: TransformationContext): NumericLiteral | Expression {

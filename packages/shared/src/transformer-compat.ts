@@ -231,7 +231,7 @@ export function preserveSourceLineBreaks (
   code: string,
   layoutSourceFile: SourceFile = sourceFile
 ): string {
-  type LayoutKind = 'plus' | 'and' | 'conditional' | 'case' | 'default'
+  type LayoutKind = 'plus' | 'and' | 'multiply' | 'conditional' | 'case' | 'default'
   type Gap = { before: string; after: string; beforeStart: number; beforeEnd: number; afterStart: number; afterEnd: number }
   type SourceLayout = { signature: string; gaps: Gap[]; node?: Node }
 
@@ -359,7 +359,7 @@ export function preserveSourceLineBreaks (
   }
 
   const sourceLayouts = new Map<LayoutKind, SourceLayout[]>([
-    ['plus', []], ['and', []], ['conditional', []], ['case', []], ['default', []]
+    ['plus', []], ['and', []], ['multiply', []], ['conditional', []], ['case', []], ['default', []]
   ])
   const addSourceLayout = (kind: LayoutKind, node: Node, gaps: SourceLayoutGap[]): void => {
     sourceLayouts.get(kind)!.push({
@@ -376,15 +376,26 @@ export function preserveSourceLineBreaks (
   const collectSource = (root: SourceFile, includePlus: boolean, includeTargets: boolean): void => {
     const visit = (node: Node): void => {
       const isPlus = tsAst.isBinaryExpression(node) && node.operatorToken.kind === tsAst.SyntaxKind.PlusToken
+      const isMultiply = tsAst.isBinaryExpression(node) && node.operatorToken.kind === tsAst.SyntaxKind.AsteriskToken
       const isTarget = isTargetLayoutNode(node, root)
-      if (!(isPlus && includePlus) && !(!isPlus && isTarget && includeTargets)) {
+      const captured = getSourceLineBreakLayout(node) ?? getSourceLineBreakLayout(getOriginalNode(node))
+      if (isMultiply && includePlus && (captured?.kind === 'binary' || (node.pos >= 0 && node.end <= root.text.length))) {
+        const gaps = captured?.kind === 'binary'
+          ? captured.gaps
+          : [getGap(root.text, 0, node.left.end, node.right, node.operatorToken.kind) ?? { before: ' ', after: ' ', beforeStart: -1, beforeEnd: -1, afterStart: -1, afterEnd: -1 }]
+        addSourceLayout('multiply', node, gaps)
         node.forEachChild(visit)
         return
       }
-      const captured = getSourceLineBreakLayout(node) ?? getSourceLineBreakLayout(getOriginalNode(node))
+      if (!(isPlus && includePlus) && !(!isPlus && isTarget && includeTargets) && !(isMultiply && captured?.kind === 'binary')) {
+        node.forEachChild(visit)
+        return
+      }
       if (captured) {
         const kind = tsAst.isBinaryExpression(node)
-          ? node.operatorToken.kind === tsAst.SyntaxKind.PlusToken ? 'plus' : 'and'
+          ? node.operatorToken.kind === tsAst.SyntaxKind.PlusToken
+            ? 'plus'
+            : node.operatorToken.kind === tsAst.SyntaxKind.AsteriskToken ? 'multiply' : 'and'
           : captured.kind === 'conditional' ? 'conditional' : captured.kind === 'default' ? 'default' : 'case'
         addSourceLayout(kind, node, captured.gaps)
         node.forEachChild(visit)
@@ -437,7 +448,7 @@ export function preserveSourceLineBreaks (
   const retained = api.createSourceFile(sourceFile.fileName, code, { scriptKind: sourceFile.scriptKind })
   try {
     const outputLayouts = new Map<LayoutKind, SourceLayout[]>([
-      ['plus', []], ['and', []], ['conditional', []], ['case', []], ['default', []]
+      ['plus', []], ['and', []], ['multiply', []], ['conditional', []], ['case', []], ['default', []]
     ])
     const addOutput = (kind: LayoutKind, node: Node, gaps: Array<Gap | undefined>): void => {
       outputLayouts.get(kind)!.push({
@@ -449,12 +460,15 @@ export function preserveSourceLineBreaks (
       })
     }
     const collectOutput = (node: Node): void => {
-      if (!isTargetLayoutNode(node, retained.sourceFile)) {
+      const isMultiply = tsAst.isBinaryExpression(node) && node.operatorToken.kind === tsAst.SyntaxKind.AsteriskToken
+      if (!isMultiply && !isTargetLayoutNode(node, retained.sourceFile)) {
         node.forEachChild(collectOutput)
         return
       }
       if (tsAst.isBinaryExpression(node)) {
-        const kind = node.operatorToken.kind === tsAst.SyntaxKind.PlusToken ? 'plus' : 'and'
+        const kind = node.operatorToken.kind === tsAst.SyntaxKind.PlusToken
+          ? 'plus'
+          : node.operatorToken.kind === tsAst.SyntaxKind.AsteriskToken ? 'multiply' : 'and'
         addOutput(kind, node, [getGap(code, 0, node.left.end, node.right, node.operatorToken.kind)])
       } else if (tsAst.isConditionalExpression(node)) {
         addOutput('conditional', node, [
@@ -487,7 +501,7 @@ export function preserveSourceLineBreaks (
       const clause = node as tsAst.CaseClause | tsAst.DefaultClause
       return lineIndentAt(clause.getStart(retained.sourceFile)) + '    '
     }
-    for (const kind of ['plus', 'and', 'conditional', 'case', 'default'] as const) {
+    for (const kind of ['plus', 'and', 'multiply', 'conditional', 'case', 'default'] as const) {
       const sources = sourceLayouts.get(kind)!
       const outputs = outputLayouts.get(kind)!
       const sourcesBySignature = new Map<string, SourceLayout[]>()

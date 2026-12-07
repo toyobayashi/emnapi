@@ -187,6 +187,7 @@ export const createNapiModule = createAddonModule;
     dir: outputDir,
     format: 'iife',
     name: 'addonModule',
+    indent: '    ',
     strict: false
   })
   console.log(`${input} -> ${path.join(outputDir, 'index.js')}`)
