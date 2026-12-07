@@ -96,12 +96,12 @@ function preserveEmscriptenJsDoc (api: API, sourceFile: ts.SourceFile, code: str
 
 function preserveTrailingComments (sourceFile: ts.SourceFile, code: string): string {
   const ranges = ts.getLeadingCommentRanges(sourceFile.text, sourceFile.endOfFileToken.pos) ?? []
-  for (const range of ranges) {
-    const comment = sourceFile.text.slice(range.pos, range.end)
-    if (code.trimEnd().endsWith(comment)) continue
-    code += `${code.endsWith('\n') ? '' : '\n'}${comment}${range.hasTrailingNewLine ? '\n' : ''}`
-  }
-  return code
+  const first = ranges[0]
+  const last = ranges[ranges.length - 1]
+  if (!first || !last) return code
+  const comments = sourceFile.text.slice(first.pos, last.end)
+  if (code.trimEnd().endsWith(comments)) return code
+  return `${code}${code.endsWith('\n') ? '' : '\n'}${comments}${last.hasTrailingNewLine ? '\n' : ''}`
 }
 
 function printTransformedFile (api: API, sourceFile: ts.SourceFile, layoutSourceFile: ts.SourceFile = sourceFile): string {
