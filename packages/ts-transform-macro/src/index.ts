@@ -30,6 +30,7 @@ import {
   getTypeAtLocation,
   preserveNodeMetadata,
   resolveDeclaration,
+  setNodeTextRange,
   setSyntheticComments,
   setOriginalNode,
   visitNodeArray,
@@ -83,9 +84,10 @@ const ts = createTsCompat({
 
 function cloneNode<T extends Node> (node: T): T {
   const clone = ts.getSynthesizedDeepClone(node)
+  const seenLeadingCommentRanges = new Set<string>()
   const attachOriginalNodes = (original: Node, copied: Node): void => {
     setOriginalNode(copied, getOriginalNode(original))
-    preserveLeadingStatementComments(original, copied)
+    preserveLeadingComments(original, copied, seenLeadingCommentRanges)
     const originalChildren: Node[] = []
     const copiedChildren: Node[] = []
     original.forEachChild(child => { originalChildren.push(child) })
@@ -98,25 +100,33 @@ function cloneNode<T extends Node> (node: T): T {
   return clone
 }
 
-function preserveLeadingStatementComments (original: Node, copied: Node): void {
-  if (!ts.isStatement(original)) return
-  let trivia: string
+function preserveLeadingComments (original: Node, copied: Node, seenRanges: Set<string>): void {
+  let comments: Array<{ kind: number; text: string; leading: true; hasTrailingNewLine: boolean; sourcePos: number; sourceEnd: number }>
   try {
     const sourceNode = getOriginalNode(original)
-    trivia = sourceNode.getFullText().slice(0, sourceNode.getLeadingTriviaWidth())
+    const trivia = sourceNode.getFullText().slice(0, sourceNode.getLeadingTriviaWidth())
+    comments = [...trivia.matchAll(/\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/g)].flatMap(match => {
+      const comment = match[0]
+      const sourcePos = sourceNode.pos + match.index!
+      const sourceEnd = sourcePos + comment.length
+      const key = `${sourcePos}:${sourceEnd}`
+      if (seenRanges.has(key)) return []
+      seenRanges.add(key)
+      return [{
+        kind: comment.startsWith('//') ? ts.SyntaxKind.SingleLineCommentTrivia : ts.SyntaxKind.MultiLineCommentTrivia,
+        text: comment.startsWith('//') ? comment.slice(2) : comment.slice(2, -2),
+        leading: true,
+        hasTrailingNewLine: comment.startsWith('//'),
+        sourcePos,
+        sourceEnd
+      }]
+    })
   } catch {
     return
   }
-  const comments = trivia.match(/\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/g) ?? []
   if (comments.length === 0) return
-  const annotations = comments.map(comment => ({
-    kind: comment.startsWith('//') ? ts.SyntaxKind.SingleLineCommentTrivia : ts.SyntaxKind.MultiLineCommentTrivia,
-    text: comment.startsWith('//') ? comment.slice(2) : comment.slice(2, -2),
-    leading: true,
-    hasTrailingNewLine: comment.startsWith('//')
-  }))
   const existing = getSyntheticComments(copied) ?? []
-  const additions = annotations.filter(comment => !existing.some((item: any) => (
+  const additions = comments.filter(comment => !existing.some((item: any) => (
     item.kind === comment.kind && item.text === comment.text && item.leading
   )))
   if (additions.length > 0) {
@@ -568,9 +578,9 @@ function createTransformerFactory (program: Program, config: TransformOptions): 
 }
 
 function resetForeignSourceRanges (sourceFile: SourceFile, destinationFileName: string): void {
+  // Synthesized clones can still point into another file; make those ranges local to this print pass.
   const resetRange = (node: any): void => {
-    Object.defineProperty(node, 'pos', { value: -1, writable: true, configurable: true })
-    Object.defineProperty(node, 'end', { value: -1, writable: true, configurable: true })
+    setNodeTextRange(node, -1, -1)
   }
 
   const visit = (node: Node, inheritedForeign: boolean): void => {
@@ -591,12 +601,13 @@ function resetForeignSourceRanges (sourceFile: SourceFile, destinationFileName: 
 }
 
 function prepareMacroExpansion<T extends Node> (result: VisitResult<T>): VisitResult<T> {
+  // Macro bodies are moved from their declaration to a call site, so their old source ranges are stale.
+  const seenLeadingCommentRanges = new Set<string>()
   const resetRange = (node: any): void => {
-    Object.defineProperty(node, 'pos', { value: -1, writable: true, configurable: true })
-    Object.defineProperty(node, 'end', { value: -1, writable: true, configurable: true })
+    setNodeTextRange(node, -1, -1)
   }
   const visit = (node: Node): void => {
-    preserveLeadingStatementComments(node, node)
+    preserveLeadingComments(node, node, seenLeadingCommentRanges)
     resetRange(node)
     node.forEachChild(child => visit(child), nodes => {
       resetRange(nodes)

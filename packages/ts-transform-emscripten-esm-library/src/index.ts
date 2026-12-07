@@ -21,6 +21,8 @@ import {
   createSyntheticCommentStore,
   createTsCompat,
   normalizeSyntheticRanges,
+  preserveBinaryPlusLineBreaks,
+  preserveNumericLiteralText,
   preserveNodeMetadata,
   preserveTextRange,
   setOriginalNode,
@@ -81,6 +83,7 @@ function stripJavaScriptTypes (sourceFile: SourceFile): SourceFile {
 }
 
 function printWithParseToolsComments (api: API, sourceFile: SourceFile): string {
+  sourceFile = preserveNumericLiteralText(sourceFile)
   normalizeSyntheticRanges(sourceFile)
   const emitContext = api.printer.createEmitContext()
   const visit = (node: Node): Node => {
@@ -102,7 +105,8 @@ function printWithParseToolsComments (api: API, sourceFile: SourceFile): string 
   }
   visit(sourceFile)
 
-  return api.printer.printFile(sourceFile, { emitContext })
+  const code = api.printer.printFile(sourceFile, { emitContext })
+  return preserveBinaryPlusLineBreaks(api, sourceFile, code)
 }
 
 export interface BaseTransformOptions {

@@ -1,5 +1,5 @@
-import type { Node, NodeArray } from 'typescript/ast'
-import type { CreateSourceFileOptions, Program, Checker, Symbol, Type } from 'typescript/sync'
+import type { Node, NodeArray, SourceFile } from 'typescript/ast'
+import type { API, CreateSourceFileOptions, Program, Checker, Symbol, Type } from 'typescript/sync'
 import { factory, NodeFlags, SyntaxKind, TokenFlags } from 'typescript/ast'
 import * as tsAst from 'typescript/ast'
 
@@ -36,14 +36,41 @@ export function setSyntheticComments (node: Node, comments: SyntheticComment[]):
   syntheticCommentsByNode.set(node, comments)
 }
 
+/** TypeScript 7.1 exposes node ranges as readonly and does not provide a range setter. */
+export function setNodeTextRange<T extends Node | NodeArray<Node>> (node: T, pos: number, end: number): T {
+  for (const [key, value] of [['pos', pos], ['end', end]] as const) {
+    if (Object.getOwnPropertyDescriptor(node, key)?.writable) {
+      ;(node as any)[key] = value
+    } else {
+      Object.defineProperty(node, key, { value, writable: true, configurable: true })
+    }
+  }
+  return node
+}
+
+export function preserveNumericLiteralText (sourceFile: SourceFile): SourceFile {
+  const visit = (node: Node): Node => {
+    if (tsAst.isNumericLiteral(node) && node.pos >= 0 && node.end >= 0) {
+      const rawText = node.getText(sourceFile)
+      const scanner = tsAst.createScanner(true, tsAst.LanguageVariant.Standard, rawText)
+      if (scanner.scan() === tsAst.SyntaxKind.FirstLiteralToken &&
+          scanner.scan() === tsAst.SyntaxKind.EndOfFile &&
+          Number(rawText.replace(/_/g, '')) === Number(node.text) &&
+          rawText !== node.text) {
+        return preserveNodeMetadata(tsAst.factory.createNumericLiteral(rawText, tsAst.TokenFlags.None), node)
+      }
+    }
+    return tsAst.visitEachChild(node, visit)
+  }
+  return tsAst.visitNode(sourceFile, visit) as SourceFile
+}
+
 export function normalizeSyntheticRanges (sourceFile: tsAst.SourceFile): void {
   const syntheticPosition = sourceFile.text.length
   const setRange = (node: Node, position: number): void => {
-    ;(node as any).pos = position
-    ;(node as any).end = position
+    setNodeTextRange(node, position, position)
     node.forEachChild(child => setRange(child, position), nodes => {
-      ;(nodes as any).pos = position
-      ;(nodes as any).end = position
+      setNodeTextRange(nodes, position, position)
       for (const child of nodes) setRange(child, position)
     })
   }
@@ -54,18 +81,16 @@ export function normalizeSyntheticRanges (sourceFile: tsAst.SourceFile): void {
         node.operatorToken.kind === tsAst.SyntaxKind.PlusToken &&
         node.operatorToken.pos < 0) {
       const position = node.left.end >= 0 ? node.left.end : 0
-      ;(node.operatorToken as any).pos = position
-      ;(node.operatorToken as any).end = position
+      setNodeTextRange(node.operatorToken, position, position)
       setRange(node.right, position)
     }
     if (node.pos < 0) {
-      ;(node as any).pos = syntheticPosition
-      ;(node as any).end = syntheticPosition
+      setNodeTextRange(node, syntheticPosition, syntheticPosition)
     }
     node.forEachChild(visit, nodes => {
       if (nodes.pos < 0) {
-        ;(nodes as any).pos = nodes.some(child => child.pos >= 0) ? 0 : syntheticPosition
-        ;(nodes as any).end = syntheticPosition
+        const position = nodes.some(child => child.pos >= 0) ? 0 : syntheticPosition
+        setNodeTextRange(nodes, position, syntheticPosition)
       }
       for (const child of nodes) visit(child)
     })
@@ -91,6 +116,93 @@ export function setOriginalNode<T extends Node> (node: T, original: Node): T {
 
 export function getOriginalNode (node: Node): Node {
   return tsAst.getOriginalNode(node)
+}
+
+export function preserveBinaryPlusLineBreaks (api: API, sourceFile: SourceFile, code: string): string {
+  const getGaps = (node: tsAst.BinaryExpression, text: string, base: number) => {
+    const start = node.left.end - base
+    const end = node.right.pos - base
+    if (start < 0 || end < start || end > text.length) return undefined
+    const between = text.slice(start, end)
+    const scanner = tsAst.createScanner(true, tsAst.LanguageVariant.Standard, between)
+    if (scanner.scan() !== tsAst.SyntaxKind.PlusToken) return undefined
+    const rightStart = node.right.pos - base
+    const rightEnd = node.right.end - base
+    const rightText = text.slice(rightStart, rightEnd)
+    const rightScanner = tsAst.createScanner(true, tsAst.LanguageVariant.Standard, rightText)
+    rightScanner.scan()
+    const plusStart = scanner.getTokenStart()
+    const plusEnd = scanner.getTokenEnd()
+    const rightTriviaEnd = rightStart + rightScanner.getTokenStart()
+    return {
+      before: between.slice(0, plusStart),
+      after: between.slice(plusEnd) + rightText.slice(0, rightScanner.getTokenStart()),
+      beforeStart: start,
+      beforeEnd: start + plusStart,
+      afterStart: start + plusEnd,
+      afterEnd: rightTriviaEnd
+    }
+  }
+  const sourceGaps: Array<{ before: string; after: string }> = []
+  const collectSource = (node: Node): void => {
+    if (tsAst.isBinaryExpression(node) && node.operatorToken.kind === tsAst.SyntaxKind.PlusToken) {
+      let gaps = node.pos >= 0 && node.end <= sourceFile.text.length
+        ? getGaps(node, sourceFile.text, 0)
+        : undefined
+      if (!gaps) {
+        const original = getOriginalNode(node)
+        if (tsAst.isBinaryExpression(original) && original.pos >= 0 && original.end >= original.pos) {
+          try {
+            const originalSource = original.getFullText()
+            gaps = getGaps(original, originalSource, original.pos)
+          } catch {
+            gaps = undefined
+          }
+        }
+      }
+      sourceGaps.push(gaps ?? { before: ' ', after: ' ' })
+    }
+    node.forEachChild(collectSource)
+  }
+  collectSource(sourceFile)
+
+  const retained = api.createSourceFile(sourceFile.fileName, code, { scriptKind: sourceFile.scriptKind })
+  try {
+    const outputExpressions: Node[] = []
+    const collectOutput = (node: Node): void => {
+      if (tsAst.isBinaryExpression(node) && node.operatorToken.kind === tsAst.SyntaxKind.PlusToken) {
+        outputExpressions.push(node)
+      }
+      node.forEachChild(collectOutput)
+    }
+    collectOutput(retained.sourceFile)
+    if (outputExpressions.length !== sourceGaps.length) return code
+
+    const edits: Array<{ start: number; end: number; text: string }> = []
+    for (let i = 0; i < outputExpressions.length; i++) {
+      const node = outputExpressions[i] as tsAst.BinaryExpression
+      const desired = sourceGaps[i]!
+      const output = getGaps(node, code, 0)
+      if (!output) continue
+      const sides = [
+        { start: output.beforeStart, end: output.beforeEnd, source: desired.before, printed: output.before },
+        { start: output.afterStart, end: output.afterEnd, source: desired.after, printed: output.after }
+      ]
+      for (const side of sides) {
+        if (side.source !== side.printed && /^[\t \r\n]*$/.test(side.source) && /^[\t \r\n]*$/.test(side.printed)) {
+          edits.push({ start: side.start, end: side.end, text: side.source })
+        }
+      }
+    }
+
+    edits.sort((left, right) => right.start - left.start)
+    for (const edit of edits) {
+      code = `${code.slice(0, edit.start)}${edit.text}${code.slice(edit.end)}`
+    }
+    return code
+  } finally {
+    retained.dispose()
+  }
 }
 
 export function sameSymbol (left: Symbol | undefined, right: Symbol | undefined): boolean {
@@ -130,32 +242,24 @@ export function getConstantValue (checker: Checker, node: Node) {
   return checker.getConstantValue(getOriginalNode(node))
 }
 
+/** Copy source ranges only for visitor replacements; factory `update*` functions do this themselves. */
 export function preserveTextRange<T> (updated: T, original: Node): T {
   const target: any = updated
   if (!target || target === original) return updated
-  const setRange = (node: any, pos: number, end: number): void => {
-    for (const [key, value] of [['pos', pos], ['end', end]] as const) {
-      if (Object.getOwnPropertyDescriptor(node, key)?.writable) {
-        node[key] = value
-      } else {
-        Object.defineProperty(node, key, { value, writable: true, configurable: true })
-      }
-    }
-  }
   if (Array.isArray(target)) {
     if (target.length > 0 && target[0]?.pos < 0 && original.pos >= 0) {
-      setRange(target[0], original.pos, original.end)
+      setNodeTextRange(target[0], original.pos, original.end)
     }
     return updated
   }
   if (target.pos < 0 && original.pos >= 0) {
-    setRange(target, original.pos, original.end)
+    setNodeTextRange(target, original.pos, original.end)
   }
   for (const key of ['statements', 'parameters', 'arguments', 'properties', 'elements', 'declarations', 'clauses']) {
     const targetList: any = target[key]
     const sourceList: any = (original as any)[key]
     if (Array.isArray(targetList) && Array.isArray(sourceList) && (targetList as any).pos < 0 && (sourceList as any).pos >= 0) {
-      setRange(targetList, (sourceList as any).pos, (sourceList as any).end)
+      setNodeTextRange(targetList as unknown as NodeArray<Node>, (sourceList as any).pos, (sourceList as any).end)
     }
   }
   return updated
@@ -290,14 +394,7 @@ export function createLegacyFactory (baseFactory = factory): any {
       }
       const method = (baseFactory as any)[property]
       if (typeof method !== 'function') return method
-      const call = (args: any[]) => {
-        const result = method.apply(baseFactory, args)
-        const original = args[0]
-        if (property.startsWith('update') && original && result && result !== original) {
-          preserveTextRange(result, original)
-        }
-        return result
-      }
+      const call = (args: any[]) => method.apply(baseFactory, args)
 
       switch (property) {
         case 'createNumericLiteral':

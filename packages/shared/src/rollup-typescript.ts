@@ -11,6 +11,9 @@ import {
   getSyntheticComments,
   findPrintedSnippet,
   normalizeSyntheticRanges,
+  preserveNodeMetadata,
+  preserveBinaryPlusLineBreaks,
+  preserveNumericLiteralText,
   type TransformationContext,
   type TransformerFactory
 } from './transformer-compat.ts'
@@ -91,53 +94,54 @@ function preserveEmscriptenJsDoc (api: API, sourceFile: ts.SourceFile, code: str
   return code
 }
 
-function printTransformedFile (api: API, sourceFile: ts.SourceFile): string {
-  normalizeSyntheticRanges(sourceFile)
-  const annotations: Array<{ snippet: string; parentSnippet?: string; comments: any[] }> = []
-  const visit = (node: ts.Node, parent?: ts.Node): void => {
-    const comments = getSyntheticComments(node)
-    if (comments?.length) {
-      const snippet = api.printer.printNode(node)
-      const parentSnippet = parent ? api.printer.printNode(parent) : undefined
-      if (snippet) annotations.push({ snippet, parentSnippet, comments })
-    }
-    node.forEachChild(child => visit(child, node))
-  }
-  visit(sourceFile)
-
-  let code = preserveEmscriptenJsDoc(api, sourceFile, api.printer.printFile(sourceFile))
-  const offsets = new Map<string, number>()
-  const insertions: Array<{ index: number; text: string }> = []
-  for (const annotation of annotations) {
-    const context = annotation.parentSnippet ?? annotation.snippet
-    const from = offsets.get(context) ?? 0
-    let contextIndex = findPrintedSnippet(code, context, from)
-    if (contextIndex === -1) contextIndex = findPrintedSnippet(code, context, 0)
-    if (contextIndex === -1) continue
-
-    let index = contextIndex
-    if (annotation.parentSnippet) {
-      const childIndex = findPrintedSnippet(annotation.parentSnippet, annotation.snippet, 0)
-      if (childIndex === -1) continue
-      index += childIndex
-      offsets.set(context, contextIndex + context.length)
-    } else {
-      offsets.set(context, contextIndex + context.length)
-    }
-
-    for (const comment of annotation.comments) {
-      const text = comment.kind === ts.SyntaxKind.SingleLineCommentTrivia
-        ? `//${comment.text}${comment.hasTrailingNewLine ? '\n' : ''}`
-        : `/*${comment.text}*/`
-      insertions.push({ index: comment.leading ? index : index + annotation.snippet.length, text })
-    }
-  }
-
-  insertions.sort((left, right) => right.index - left.index)
-  for (const insertion of insertions) {
-    code = code.slice(0, insertion.index) + insertion.text + code.slice(insertion.index)
+function preserveTrailingComments (sourceFile: ts.SourceFile, code: string): string {
+  const ranges = ts.getLeadingCommentRanges(sourceFile.text, sourceFile.endOfFileToken.pos) ?? []
+  for (const range of ranges) {
+    const comment = sourceFile.text.slice(range.pos, range.end)
+    if (code.trimEnd().endsWith(comment)) continue
+    code += `${code.endsWith('\n') ? '' : '\n'}${comment}${range.hasTrailingNewLine ? '\n' : ''}`
   }
   return code
+}
+
+function printTransformedFile (api: API, sourceFile: ts.SourceFile): string {
+  const normalizeNode = (node: ts.Node): ts.Node => {
+    if (ts.isNonNullExpression(node)) {
+      return preserveNodeMetadata(ts.visitNode(node.expression, normalizeNode) ?? node.expression, node)
+    }
+    return ts.visitEachChild(node, normalizeNode)
+  }
+  sourceFile = ts.visitNode(sourceFile, normalizeNode) as ts.SourceFile
+  sourceFile = preserveNumericLiteralText(sourceFile)
+  normalizeSyntheticRanges(sourceFile)
+  const emitContext = api.printer.createEmitContext()
+  const seenCommentsByNode = new WeakMap<ts.Node, Set<string>>()
+  const visitComments = (node: ts.Node): void => {
+    const comments = getSyntheticComments(node)
+    if (comments?.length) {
+      let seen = seenCommentsByNode.get(node)
+      if (!seen) {
+        seen = new Set()
+        seenCommentsByNode.set(node, seen)
+      }
+      for (const comment of comments) {
+        const key = `${comment.kind}\0${comment.leading}\0${comment.text}\0${comment.hasTrailingNewLine}`
+        if (seen.has(key)) continue
+        seen.add(key)
+        if (comment.leading) {
+          emitContext.addSyntheticLeadingComment(node, comment.kind, comment.text, comment.hasTrailingNewLine, false)
+        } else {
+          emitContext.addSyntheticTrailingComment(node, comment.kind, comment.text, comment.hasTrailingNewLine, false)
+        }
+      }
+    }
+    node.forEachChild(visitComments)
+  }
+  visitComments(sourceFile)
+
+  const printed = api.printer.printFile(sourceFile, { emitContext })
+  const code = preserveBinaryPlusLineBreaks(api, sourceFile, printed)
+  return preserveTrailingComments(sourceFile, preserveEmscriptenJsDoc(api, sourceFile, code))
 }
 
 function createSnapshotProgram (
@@ -281,6 +285,8 @@ export function rollupTypescript (options: RollupTypescriptOptions = {}): Plugin
       if (!program) return null
       const fileName = id.split('?')[0]
       if (!transformedFiles.has(canonicalPath(fileName))) return null
+      const transformedSource = transformedFiles.get(canonicalPath(fileName))!
+      if (transformedSource.trim() === '') return { code: '', map: null }
 
       const emitted = program.getJavaScriptEmit([fileName])
       if (emitted.emitSkipped) {
