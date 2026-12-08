@@ -152,13 +152,13 @@ export function emnapi_create_arraybuffer_copy (
     from64('byte_length')
     from64('result')
 
-    // #if !MEMORY64
-    byte_length = byte_length >>> 0
-    // #else
-    if (!(byte_length >= 0)) {
-      throw new RangeError('Memory out of range')
+    if (constexpr('!MEMORY64')) {
+      byte_length = byte_length >>> 0
+    } else {
+      if (!(byte_length >= 0)) {
+        throw new RangeError('Memory out of range')
+      }
     }
-    // #endif
 
     let heap: Uint8Array | undefined
     if (byte_length > 0) {
