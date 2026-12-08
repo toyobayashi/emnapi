@@ -29,7 +29,7 @@ import { getDefaultBaseOptions, type BaseTransformOptions } from '@emnapi/ts-tra
 
 const ts = createTsCompat({ addSyntheticTrailingComment })
 
-function cloneNode<T extends Node> (node: T, sourceText: string): T {
+function cloneNode<T extends Node> (node: T, anchor: Node, sourceText: string): T {
   const clone = ts.getSynthesizedDeepClone(node)
   const captureLayouts = (original: Node, copied: Node): void => {
     captureSourceLineBreakLayout(original, copied, sourceText)
@@ -45,15 +45,17 @@ function cloneNode<T extends Node> (node: T, sourceText: string): T {
       captureLayouts(originalChildren[i]!, copiedChildren[i]!)
     }
   }
-  const resetRanges = (current: Node): void => {
-    setNodeTextRange(current, -1, -1)
-    current.forEachChild(resetRanges, nodes => {
-      setNodeTextRange(nodes, -1, -1)
-      for (const child of nodes) resetRanges(child)
+  const sourceBase = node.pos
+  const targetBase = anchor.getStart() + 1
+  const rebaseRanges = (current: Node): void => {
+    setNodeTextRange(current, targetBase + current.pos - sourceBase, targetBase + current.end - sourceBase)
+    current.forEachChild(rebaseRanges, nodes => {
+      setNodeTextRange(nodes, targetBase + nodes.pos - sourceBase, targetBase + nodes.end - sourceBase)
+      for (const child of nodes) rebaseRanges(child)
     })
   }
   captureLayouts(node, clone)
-  resetRanges(clone)
+  rebaseRanges(clone)
   return clone
 }
 
@@ -161,7 +163,7 @@ function getDataViewSetMethod (defines: Record<string, any>, type: Type): string
   }
 }
 
-function parseExpression (input: string, program: Program, _factory: NodeFactory | undefined, context: TransformationContext): Expression {
+function parseExpression (input: string, program: Program, anchor: Node, context: TransformationContext): Expression {
   let expressions = parsedExpressionsByProgram.get(program)
   if (!expressions) {
     expressions = new Map()
@@ -173,7 +175,7 @@ function parseExpression (input: string, program: Program, _factory: NodeFactory
     expression = (sourceFile.statements[0] as ExpressionStatement).expression
     expressions.set(input, expression)
   }
-  return cloneNode(expression, input)
+  return cloneNode(expression, anchor, input)
 }
 
 function byteOffsetParameter (factory: NodeFactory, defines: Record<string, any>, param: Expression, checker: TypeChecker, program: Program, context: TransformationContext): NumericLiteral | Expression {
@@ -181,7 +183,7 @@ function byteOffsetParameter (factory: NodeFactory, defines: Record<string, any>
     return factory.createNumericLiteral(param.text)
   }
   if (ts.isStringLiteral(param)) {
-    return parseExpression(param.text, program, factory, context)
+    return parseExpression(param.text, program, param, context)
   }
   if (ts.isIdentifier(param)) {
     if (param.text === 'POINTER_SIZE') {
@@ -195,7 +197,7 @@ function byteOffsetParameter (factory: NodeFactory, defines: Record<string, any>
       if (!ts.isStringLiteral(left)) throw new Error('left must be string literal')
       if (!ts.isIdentifier(right)) throw new Error('right must be identifier')
       if (right.text !== 'POINTER_SIZE') throw new Error('right.text !== "POINTER_SIZE"')
-      return parseExpression(`${left.text as string}${defines.MEMORY64 ? '8' : '4'}`, program, factory, context)
+      return parseExpression(`${left.text as string}${defines.MEMORY64 ? '8' : '4'}`, program, left, context)
     }
     if (param.operatorToken.kind === ts.SyntaxKind.AsteriskToken) {
       const left = param.left
@@ -320,6 +322,19 @@ class Transform {
     return isEmscriptenMacro
   }
 
+  private normalizeReplacementRanges<T extends Node> (replacement: T, original: Node): T {
+    if (replacement === original) return replacement
+    const visit = (current: Node): void => {
+      if (current.pos === 0) setNodeTextRange(current, -1, -1)
+      current.forEachChild(visit, nodes => {
+        if (nodes.pos === 0) setNodeTextRange(nodes, -1, -1)
+        for (const child of nodes) visit(child)
+      })
+    }
+    visit(replacement)
+    return replacement
+  }
+
   visitor (node: Node): VisitResult<Node | undefined> {
     if (ts.isExpressionStatement(node) &&
         ts.isCallExpression(node.expression) &&
@@ -328,7 +343,7 @@ class Transform {
     ) {
       const functionName = node.expression.expression.text
       if (functionName === 'from64' && ts.isStringLiteral(node.expression.arguments[0])) {
-        return expandFrom64(this.ctx.factory, this.defines, node)
+        return this.normalizeReplacementRanges(expandFrom64(this.ctx.factory, this.defines, node), node)
       }
       return ts.visitEachChild(node, this.visitor, this.ctx)
     }
@@ -336,22 +351,22 @@ class Transform {
       const functionName = node.expression.text
       if (this.isEmscriptenMacro(node.expression)) {
         if (functionName === 'to64' && ts.isStringLiteral(node.arguments[0])) {
-          return expandTo64(this.ctx.factory, this.defines, node)
+          return this.normalizeReplacementRanges(expandTo64(this.ctx.factory, this.defines, node), node)
         }
         if (functionName === 'makeGetValue') {
-          return this.expandMakeGetValue(node)
+          return this.normalizeReplacementRanges(this.expandMakeGetValue(node), node)
         }
         if (functionName === 'makeSetValue') {
-          return this.expandMakeSetValue(node)
+          return this.normalizeReplacementRanges(this.expandMakeSetValue(node), node)
         }
         // if (functionName === '$makeMalloc') {
         //   return this.expandMakeMalloc(node)
         // }
         if (functionName === 'makeDynCall') {
-          return this.expandMakeDynCall(node)
+          return this.normalizeReplacementRanges(this.expandMakeDynCall(node), node)
         }
         if (functionName === 'getHeapViewOrCopy' || functionName === 'getUnsharedTextDecoderView') {
-          return this.expandGetHeapViewOrCopy(node)
+          return this.normalizeReplacementRanges(this.expandGetHeapViewOrCopy(node), node)
         }
       }
       if (callsWithRemovedDeps.has(functionName)) {
@@ -359,12 +374,12 @@ class Transform {
         if (arr.length > 3) {
           arr[3] = this.ctx.factory.createIdentifier('undefined')
         }
-        return this.ctx.factory.updateCallExpression(
+        return this.normalizeReplacementRanges(this.ctx.factory.updateCallExpression(
           node,
           node.expression,
           node.typeArguments,
           this.ctx.factory.createNodeArray(arr)
-        )
+        ), node)
       }
       if (functionName === 'emnapiDefineVar') {
         const arr = node.arguments.slice()
@@ -387,18 +402,18 @@ class Transform {
             )
           )
         }
-        return this.ctx.factory.updateCallExpression(
+        return this.normalizeReplacementRanges(this.ctx.factory.updateCallExpression(
           node,
           node.expression,
           node.typeArguments,
           this.ctx.factory.createNodeArray(arr)
-        )
+        ), node)
       }
       return ts.visitEachChild(node, this.visitor, this.ctx)
     }
     const parent = node.parent
     if (ts.isIdentifier(node) && (!parent || (!ts.isImportSpecifier(parent) && !ts.isImportClause(parent) && !ts.isImportEqualsDeclaration(parent) && !ts.isImportTypeNode(parent))) && node.text === 'POINTER_SIZE') {
-      return this.ctx.factory.createNumericLiteral(this.defines.MEMORY64 ? 8 : 4)
+      return this.normalizeReplacementRanges(this.ctx.factory.createNumericLiteral(this.defines.MEMORY64 ? 8 : 4), node)
     }
     return ts.visitEachChild(node, this.visitor, this.ctx)
   }
@@ -440,9 +455,9 @@ class Transform {
       undefined,
       [
         ((ts.isNumericLiteral(argv1) || ts.isStringLiteral(argv1)) && argv1.text === '0')
-          ? parseExpression(argv0.text, this.program, this.ctx.factory, this.ctx)
+          ? parseExpression(argv0.text, this.program, argv0, this.ctx)
           : (this.ctx.factory.createBinaryExpression(
-              parseExpression(argv0.text, this.program, this.ctx.factory, this.ctx),
+              parseExpression(argv0.text, this.program, argv0, this.ctx),
               this.ctx.factory.createToken(ts.SyntaxKind.PlusToken),
               byteOffsetParameter(this.ctx.factory, this.defines, argv1, this.typeChecker, this.program, this.ctx)
             )),
@@ -491,9 +506,9 @@ class Transform {
       undefined,
       [
         ((ts.isNumericLiteral(argv1) || ts.isStringLiteral(argv1)) && argv1.text === '0')
-          ? parseExpression(argv0.text, this.program, this.ctx.factory, this.ctx)
+          ? parseExpression(argv0.text, this.program, argv0, this.ctx)
           : (this.ctx.factory.createBinaryExpression(
-              parseExpression(argv0.text, this.program, this.ctx.factory, this.ctx),
+              parseExpression(argv0.text, this.program, argv0, this.ctx),
               this.ctx.factory.createToken(ts.SyntaxKind.PlusToken),
               byteOffsetParameter(this.ctx.factory, this.defines, argv1, this.typeChecker, this.program, this.ctx)
             )),
@@ -501,9 +516,9 @@ class Transform {
           ? (this.ctx.factory.createCallExpression(
               this.ctx.factory.createIdentifier('BigInt'),
               undefined,
-              [parseExpression(argv2.text, this.program, this.ctx.factory, this.ctx)]
+              [parseExpression(argv2.text, this.program, argv2, this.ctx)]
             ))
-          : parseExpression(argv2.text, this.program, this.ctx.factory, this.ctx),
+          : parseExpression(argv2.text, this.program, argv2, this.ctx),
         this.ctx.factory.createTrue()
       ]
     )
@@ -525,7 +540,7 @@ class Transform {
         this.ctx.factory.createCallExpression(
           this.ctx.factory.createIdentifier(this.defines.MEMORY64 ? 'BigInt' : 'Number'),
           undefined,
-          [parseExpression(argv1.text, this.program, this.ctx.factory, this.ctx)]
+          [parseExpression(argv1.text, this.program, argv1, this.ctx)]
         )
       ]
     )
@@ -555,9 +570,9 @@ class Transform {
           ? (this.ctx.factory.createCallExpression(
               this.ctx.factory.createIdentifier('Number'),
               undefined,
-              [parseExpression(argv1.text, this.program, this.ctx.factory, this.ctx)]
+              [parseExpression(argv1.text, this.program, argv1, this.ctx)]
             ))
-          : parseExpression(argv1.text, this.program, this.ctx.factory, this.ctx)
+          : parseExpression(argv1.text, this.program, argv1, this.ctx)
       ]
     ))
   }
