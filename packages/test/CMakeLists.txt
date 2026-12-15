@@ -544,5 +544,6 @@ if(IS_WASM AND NOT IS_WASM32 AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../emnapi/i
     add_test_v8("nan_ext_errnoexception" "./nan-extensions/errnoexception.cpp" ON)
     add_test_v8("nan_ext_bufferownership" "./nan-extensions/bufferownership.cpp" ON)
     add_test_v8("nan_ext_interceptor_fallback" "./nan-extensions/interceptor-fallback.cpp" ON)
+    add_test_v8("sqlite" "./sqlite/node_sqlite.cc;./sqlite/sqlite3.c" ON)
   endif()
 endif()
