@@ -23,7 +23,7 @@ const compilerOptions = {
 
 function transform (sourceFileName, options) {
   return emitWithTransformer({
-    rootFiles,
+    rootFiles: [...new Set([...rootFiles, join(inputDir, sourceFileName)])],
     compilerOptions,
     sourceFileName: join(inputDir, sourceFileName),
     transformerFactory: createTransformerFactory,
@@ -56,4 +56,24 @@ test('preserves conditional directives for Emscripten', () => {
 
 test('leaves an imported constexpr function alone', () => {
   expectOutput('imported.js', transform('imported-condition.ts', { defines: { MEMORY64: 1 } }))
+})
+
+test('reports invalid constexpr syntax', () => {
+  assert.throws(() => transform('invalid-condition.ts', { defines: { MEMORY64: 1 } }), error => {
+    assert.match(error.message, /MEMORY64 ==/)
+    assert.ok(error.cause instanceof SyntaxError)
+    return true
+  })
+})
+
+test('reports unknown names in constexpr conditions', () => {
+  assert.throws(() => transform('unknown-condition.ts', { defines: { MEMORY64: 1 } }), error => {
+    assert.match(error.message, /MEMMORY64/)
+    assert.ok(error.cause instanceof ReferenceError)
+    return true
+  })
+})
+
+test('allows undefined names in defined checks', () => {
+  assert.match(transform('defined-condition.ts', { defines: { MEMORY64: 0 } }), /return 0;/)
 })

@@ -74,8 +74,8 @@ class Transformer {
     })
     try {
       return Boolean((new Function('context', `with (context) { return (${expression}) }`))({ ...this.defines }))
-    } catch (_) {
-      return false
+    } catch (error) {
+      throw Object.assign(new Error(`Failed to evaluate constexpr condition ${JSON.stringify(condition)}`), { cause: error })
     }
   }
 
