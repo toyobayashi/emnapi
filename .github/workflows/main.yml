@@ -11,9 +11,9 @@ on:
         options:
         - 'main'
         - 'wasi-threads'
-        - 'ts-transform-macro'
-        - 'rollup-plugin-emscripten-esm-library'
-        - 'ts-transform-emscripten-esm-library'
+        # - 'ts-transform-macro'
+        # - 'rollup-plugin-emscripten-esm-library'
+        # - 'ts-transform-emscripten-esm-library'
         - 'node'
       publish_tag:
         description: 'npm publish tag'

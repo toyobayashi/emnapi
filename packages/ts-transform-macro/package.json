@@ -1,6 +1,7 @@
 {
   "name": "@emnapi/ts-transform-macro",
   "version": "1.0.1",
+  "private": true,
   "description": "C style define macros for TypeScript",
   "type": "module",
   "main": "./dist/index.js",
@@ -35,10 +36,7 @@
   "publishConfig": {
     "access": "public"
   },
-  "dependencies": {
-    "ts-clone-node": "^3.0.0"
-  },
   "peerDependencies": {
-    "typescript": ">= 5.0.0"
+    "typescript": ">= 5.0.0 || >= 7.1.1-rc"
   }
 }

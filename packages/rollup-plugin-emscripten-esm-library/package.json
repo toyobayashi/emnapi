@@ -1,6 +1,7 @@
 {
   "name": "@emnapi/rollup-plugin-emscripten-esm-library",
   "version": "1.0.0",
+  "private": true,
   "description": "Using ESM to write Emscripten JavaScript library",
   "type": "module",
   "main": "./dist/index.js",
