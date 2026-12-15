@@ -17,7 +17,7 @@ import type {
   Declaration
 } from 'typescript/ast'
 
-import type { Program, Checker as TypeChecker, JSDocTagInfo } from 'typescript/sync'
+import type { Program, Checker as TypeChecker, JSDocTagInfo, Symbol as TsSymbol } from 'typescript/sync'
 import { SymbolFlags } from 'typescript/sync'
 import * as tsAst from 'typescript/ast'
 import {
@@ -158,7 +158,7 @@ class Transform {
   test?: string | RegExp | ((name: string) => boolean)
   private readonly testRegex?: RegExp
   private readonly macroCallInfo = new WeakMap<CallExpression, MacroCallInfo>()
-  private readonly macroDocBySymbolId = new Map<number, boolean>()
+  private readonly macroDocBySymbol = new WeakMap<TsSymbol, boolean>()
 
   constructor (program: Program, context: TransformationContext, typeChecker: TypeChecker, options?: TransformOptions) {
     this.program = program
@@ -183,10 +183,10 @@ class Transform {
   hasMacroDoc (node: Node): boolean {
     const symbol = getSymbolAtLocation(this.typeChecker, node)
     if (!symbol) return false
-    const cached = this.macroDocBySymbolId.get(symbol.id)
+    const cached = this.macroDocBySymbol.get(symbol)
     if (cached !== undefined) return cached
     const isMacro = symbol.getJsDocTags(this.typeChecker).some(info => info.name === JSDocTagType.INLINE || info.name === JSDocTagType.MACRO)
-    this.macroDocBySymbolId.set(symbol.id, isMacro)
+    this.macroDocBySymbol.set(symbol, isMacro)
     return isMacro
   }
 

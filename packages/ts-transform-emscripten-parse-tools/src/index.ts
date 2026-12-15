@@ -10,7 +10,7 @@ import type {
   Statement
 } from 'typescript/ast'
 
-import type { Program, Checker as TypeChecker } from 'typescript/sync'
+import type { Program, Checker as TypeChecker, Symbol as TsSymbol } from 'typescript/sync'
 import {
   addSyntheticTrailingComment,
   captureSourceLineBreakLayout,
@@ -237,7 +237,7 @@ class Transform {
   defines: Record<string, any>
   readonly typeChecker: TypeChecker
   insertWasmTableImport: boolean
-  private readonly emscriptenMacroBySymbolId = new Map<number, boolean>()
+  private readonly emscriptenMacroBySymbol = new WeakMap<TsSymbol, boolean>()
   private heapDataViewUseByNode = new WeakMap<Node, boolean>()
 
   readonly runtimeModuleSpecifier: string
@@ -310,7 +310,7 @@ class Transform {
 
     const symbol = getSymbolAtLocation(this.typeChecker, identifier)
     if (!symbol) return false
-    const cached = this.emscriptenMacroBySymbolId.get(symbol.id)
+    const cached = this.emscriptenMacroBySymbol.get(symbol)
     if (cached !== undefined) return cached
 
     const declaration = resolveDeclaration(symbol.declarations?.[0], this.program)
@@ -318,7 +318,7 @@ class Transform {
       ? (declaration.parent.parent.parent as any).moduleSpecifier
       : undefined
     const isEmscriptenMacro = Boolean(moduleSpecifier && ts.isStringLiteral(moduleSpecifier) && moduleSpecifier.text === this.parseToolsModuleSpecifier)
-    this.emscriptenMacroBySymbolId.set(symbol.id, isEmscriptenMacro)
+    this.emscriptenMacroBySymbol.set(symbol, isEmscriptenMacro)
     return isEmscriptenMacro
   }
 
