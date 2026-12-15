@@ -1,6 +1,7 @@
 {
   "name": "@emnapi/ts-transform-macro",
   "version": "1.0.1",
+  "private": true,
   "description": "C style define macros for TypeScript",
   "type": "module",
   "main": "./dist/index.js",

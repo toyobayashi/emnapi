@@ -1,6 +1,7 @@
 {
   "name": "@emnapi/ts-transform-emscripten-esm-library",
   "version": "1.0.1",
+  "private": true,
   "description": "Using ESM to write Emscripten JavaScript library",
   "type": "module",
   "main": "./dist/index.js",
