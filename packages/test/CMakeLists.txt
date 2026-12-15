@@ -299,6 +299,13 @@ endfunction()
 add_test("env" "./env/binding.c" OFF)
 add_test("hello" "./hello/binding.c" OFF)
 
+if(IS_WASI_THREADS)
+  # Verifies emnapi's futex busywait hook honors wasi-libc's negative-errno
+  # contract (-ETIMEDOUT on timeout). The hook (src/wasi_wait.c) is only
+  # compiled for wasip1-threads, so this test is wasip1-threads-only.
+  add_test("futex_timeout" "./futex_timeout/binding.c" ON)
+endif()
+
 add_test("async" "./async/binding.c" ON)
 # add_test("async_st" "./async/binding.c" OFF)
 add_test("tsfn2" "./tsfn2/binding.c" ON)

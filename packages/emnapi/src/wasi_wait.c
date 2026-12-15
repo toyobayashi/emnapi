@@ -121,19 +121,19 @@ int __wasilibc_futex_wait_maybe_busy(volatile void *addr, int op, int val, int64
 		do {
       if (pthread_self()->cancel) {
 				pthread_testcancel();
-				return ECANCELED;
+				return -ECANCELED;
 			}
 			msecsToSleep = sleepUntilTime - _emnapi_get_now();
 			if (msecsToSleep <= 0) {
-				r = ETIMEDOUT;
+				r = -ETIMEDOUT;
 				break;
 			}
 			if (msecsToSleep > max_ms_slice_to_sleep)
 				msecsToSleep = max_ms_slice_to_sleep;
-			r = -_emnapi_wait(is_runtime_thread, (void*)addr, op, val, msecsToSleep);
-		} while (r == ETIMEDOUT);
+			r = _emnapi_wait(is_runtime_thread, (void*)addr, op, val, msecsToSleep);
+		} while (r == -ETIMEDOUT);
   } else {
-    r = -_emnapi_wait(is_runtime_thread, (void*)addr, op, val, msecsToSleep);
+    r = _emnapi_wait(is_runtime_thread, (void*)addr, op, val, msecsToSleep);
   }
   return r;
 }

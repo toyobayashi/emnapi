@@ -74,6 +74,12 @@ if (process.env.EMNAPI_TEST_NATIVE) {
   ])]
 }
 
+// futex_timeout verifies emnapi's wasip1-threads futex hook; the hook
+// (src/wasi_wait.c) is only compiled for wasip1-threads, so only run it there.
+if (!process.env.EMNAPI_TEST_WASI_THREADS) {
+  ignore = [...new Set([...ignore, 'futex_timeout/**/*'])]
+}
+
 let files = glob.globSync(subdir
   ? subdir.endsWith('.js')
     ? subdir
