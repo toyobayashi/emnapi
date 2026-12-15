@@ -45,6 +45,11 @@ const nonThreadedStandaloneExcludes = [
   '**/sharedarraybuffer/sharedarraybuffer_mt.test.js'
 ]
 
+// futex_timeout's wasm is only built for wasip1-threads (CMakeLists.txt gates
+// it on IS_WASI_THREADS); exclude it elsewhere so vitest doesn't try to load a
+// wasm that was never built.
+const wasiThreadsOnlyExcludes = browserEnv.EMNAPI_TEST_WASI_THREADS ? [] : ['**/futex_timeout/**']
+
 function emscriptenWorkerScripts () {
   return {
     name: 'emnapi-emscripten-worker-scripts',
@@ -214,7 +219,8 @@ export default defineConfig({
     ],
     exclude: [
       ...configDefaults.exclude,
-      ...(isNonThreadedStandaloneWasm ? nonThreadedStandaloneExcludes : [])
+      ...(isNonThreadedStandaloneWasm ? nonThreadedStandaloneExcludes : []),
+      ...wasiThreadsOnlyExcludes
     ],
     browser: {
       enabled: true,
