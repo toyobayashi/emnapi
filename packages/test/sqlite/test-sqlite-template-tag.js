@@ -255,10 +255,18 @@ test('a tag store keeps the database alive by itself', () => {
   sql.run`INSERT INTO test (data) VALUES (1)`;
 });
 
-test('tag store prevents circular reference leaks', async () => {
+function heapUsed () {
+  return typeof process.memoryUsage === 'function'
+    ? process.memoryUsage().heapUsed
+    : globalThis.performance?.memory?.usedJSHeapSize;
+}
+
+test('tag store prevents circular reference leaks', {
+  skip: heapUsed() === undefined ? 'JavaScript heap statistics are unavailable' : false,
+}, async () => {
   const { gcUntil } = require('../gc');
 
-  const before = process.memoryUsage().heapUsed;
+  const before = heapUsed();
 
   // Create many SQLTagStore + DatabaseSync pairs with circular references
   for (let i = 0; i < 1000; i++) {
@@ -270,7 +278,7 @@ test('tag store prevents circular reference leaks', async () => {
 
   // GC until memory stabilizes or give up after 20 attempts
   await gcUntil('tag store leak check', () => {
-    const after = process.memoryUsage().heapUsed;
+    const after = heapUsed();
     // Memory should not grow significantly (allow 50% margin for noise)
     return after < before * 1.5;
   }, 20);

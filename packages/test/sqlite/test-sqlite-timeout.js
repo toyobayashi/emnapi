@@ -30,7 +30,8 @@ test('waits to acquire lock', async (t) => {
     const { load } = require('./util.mjs');
     const { workerData } = require('node:worker_threads');
     const tmp = require('./tmpdir').path;
-    load('sqlite', { wasiPreopens: { [require('path').dirname(tmp)]: require('path').dirname(tmp) } }).then(({ DatabaseSync }) => {
+    const root = require('path').dirname(tmp);
+    load('sqlite', { nodeFSRoot: root, wasiPreopens: { [root]: root } }).then(({ DatabaseSync }) => {
       const conn = new DatabaseSync(workerData.database, { timeout: 30000 });
       conn.exec('SELECT * FROM data');
       conn.close();

@@ -8,7 +8,7 @@ import { writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 const { backup, DatabaseSync } = await import('./sqlite-binding.mjs');
 
-const isRoot = !isWindows && process.getuid() === 0;
+const isRoot = !isWindows && typeof process.getuid === 'function' && process.getuid() === 0;
 
 let cnt = 0;
 

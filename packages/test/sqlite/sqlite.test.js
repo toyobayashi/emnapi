@@ -3,7 +3,7 @@ const { load } = require('../util.mjs')
 const tmpdir = require('../tmpdir')
 const tmp = require('path').dirname(tmpdir.path)
 tmpdir.refresh()
-module.exports = load('sqlite', { wasiPreopens: { [tmp]: tmp } }).then(async binding => {
+module.exports = load('sqlite', { nodeFSRoot: tmp, wasiPreopens: { [tmp]: tmp } }).then(async binding => {
   globalThis[Symbol.for('emnapi.test.sqlite')] = binding
   const files = [
     'data-types', 'named-parameters', 'transactions', 'typed-array-and-data-view',

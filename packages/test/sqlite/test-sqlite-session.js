@@ -495,7 +495,7 @@ test('database.applyChangeset() - wrong arguments', (t) => {
 });
 
 test('database.applyChangeset() - malformed changeset returns SQLITE_CORRUPT', {
-  skip: process.config.variables.node_shared_sqlite ?
+  skip: process.config?.variables?.node_shared_sqlite ?
     'requires the bundled SQLite session fix' : false,
 }, (t) => {
   const database = new DatabaseSync(':memory:');

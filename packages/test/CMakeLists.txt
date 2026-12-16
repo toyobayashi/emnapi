@@ -553,7 +553,8 @@ if(IS_WASM AND NOT IS_WASM32 AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../emnapi/i
       SQLITE_ENABLE_GEOPOLY SQLITE_ENABLE_MATH_FUNCTIONS SQLITE_ENABLE_PERCENTILE
       SQLITE_ENABLE_PREUPDATE_HOOK SQLITE_ENABLE_RBU SQLITE_ENABLE_RTREE SQLITE_ENABLE_SESSION)
     if(IS_EMSCRIPTEN)
-      target_link_options(sqlite PRIVATE "-sNODERAWFS=1")
+      target_link_options(sqlite PRIVATE "-lnodefs.js"
+        "-sEXPORTED_RUNTIME_METHODS=['emnapiInit','ExitStatus','wasmMemory','growMemory','FS','NODEFS']")
     endif()
   endif()
 endif()

@@ -104,11 +104,13 @@ function emscripten_get_now () {
 export function loadPath (request, options) {
   try {
     const wasiPreopens = options && options.wasiPreopens
+    const nodeFSRoot = options && options.nodeFSRoot
     const memory = options && options.memory
     const addonOptions = options && { ...options }
     if (addonOptions) {
       delete addonOptions.memory
       delete addonOptions.wasiPreopens
+      delete addonOptions.nodeFSRoot
     }
 
     if (process.env.EMNAPI_TEST_NATIVE) {
@@ -309,6 +311,10 @@ export function loadPath (request, options) {
             return defaultResult
           }
         }).then((Module) => {
+          if (nodeFSRoot && typeof window === 'undefined') {
+            Module.FS.mkdirTree(nodeFSRoot)
+            Module.FS.mount(Module.NODEFS, { root: nodeFSRoot }, nodeFSRoot)
+          }
           p.Module = Module
           if (process.env.EMNAPI_TEST_4GB) {
             Module._malloc(2147483648)

@@ -2,9 +2,10 @@
 
 'use strict';
 const { parentPort, workerData } = require('worker_threads');
-require('../util.mjs').load('sqlite', { wasiPreopens: {
-  [require('path').dirname(require('../tmpdir').path)]: require('path').dirname(require('../tmpdir').path)
-} }).then(({ DatabaseSync, constants }) => {
+const root = require('path').dirname(require('../tmpdir').path);
+require('../util.mjs').load('sqlite', {
+  nodeFSRoot: root, wasiPreopens: { [root]: root }
+}).then(({ DatabaseSync, constants }) => {
 
 const { changeset, mode, dbPath } = workerData;
 
