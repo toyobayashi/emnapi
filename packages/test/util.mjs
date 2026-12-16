@@ -25,6 +25,29 @@ export async function destroyContext () {
   for (const env of envs) env.dispose()
 }
 
+// The WASI shim supplies Linux open flags. Translate them on other hosts.
+function createWasiFs () {
+  if (process.platform === 'linux') return fs
+  const flags = [
+    [1, 'O_WRONLY'], [2, 'O_RDWR'], [64, 'O_CREAT'], [128, 'O_EXCL'],
+    [512, 'O_TRUNC'], [1024, 'O_APPEND'], [2048, 'O_NONBLOCK'],
+    [4096, 'O_DSYNC'], [65536, 'O_DIRECTORY'], [131072, 'O_NOFOLLOW'],
+    [1048576, 'O_SYNC']
+  ]
+  return Object.assign(Object.create(fs), {
+    openSync (path, mode, ...args) {
+      if (typeof mode === 'number') {
+        let translated = 0
+        for (const [bit, name] of flags) {
+          if ((mode & bit) === bit) translated |= fs.constants[name] || 0
+        }
+        mode = translated
+      }
+      return fs.openSync(path, mode, ...args)
+    }
+  })
+}
+
 function getDir () {
   let buildDir
   if (process.env.EMNAPI_TEST_WASI_THREADS) {
@@ -80,9 +103,13 @@ function emscripten_get_now () {
 
 export function loadPath (request, options) {
   try {
+    const wasiPreopens = options && options.wasiPreopens
     const memory = options && options.memory
     const addonOptions = options && { ...options }
-    if (addonOptions) delete addonOptions.memory
+    if (addonOptions) {
+      delete addonOptions.memory
+      delete addonOptions.wasiPreopens
+    }
 
     if (process.env.EMNAPI_TEST_NATIVE) {
       return import(/* @vite-ignore */ request)
@@ -92,7 +119,8 @@ export function loadPath (request, options) {
       let wasmMemory = memory
       const wasi = new WASI({
         version: 'preview1',
-        fs
+        fs: wasiPreopens ? createWasiFs() : fs,
+        ...(wasiPreopens ? { preopens: wasiPreopens } : {})
       })
       if (memory && process.env.EMNAPI_TEST_WASI_THREADS) {
         // The shared memory was initialized by the parent instance. Avoid rerunning the reactor's _initialize.
@@ -115,7 +143,9 @@ export function loadPath (request, options) {
               onCreateWorker () {
                 return new Worker(new URL('./worker.mjs', import.meta.url), {
                   type: 'module',
-                  env: process.env,
+                  env: wasiPreopens
+                    ? { ...process.env, EMNAPI_TEST_WASI_PREOPENS: JSON.stringify(wasiPreopens) }
+                    : process.env,
                   execArgv: ['--experimental-wasi-unstable-preview1']
                 })
               }

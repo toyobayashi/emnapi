@@ -76,3 +76,24 @@ export function _v8_number_object_new (isolate: Ptr, value: double): Ptr {
   // eslint-disable-next-line no-new-wrappers
   return emnapiCtx.napiValueFromJsValue(new Number(value))
 }
+
+/**
+ * @__deps $emnapiCtx
+ * @__sig ppj
+ */
+export function _v8_bigint_new (isolate: Ptr, value: bigint): Ptr {
+  return emnapiCtx.napiValueFromJsValue(BigInt(value))
+}
+
+/**
+ * @__deps $emnapiCtx
+ * @__sig vppp
+ */
+export function _v8_bigint_int64 (value: Ptr, out: Ptr, lossless: Ptr): void {
+  const v = emnapiCtx.jsValueFromNapiValue(value) as bigint
+  const n = BigInt.asIntN(64, v)
+  from64('out')
+  from64('lossless')
+  makeSetValue('out', 0, 'n', 'i64')
+  if (lossless) makeSetValue('lossless', 0, 'Number(n === v)', 'i8')
+}

@@ -90,6 +90,7 @@ export function _v8_function_new (
   const tpl = emnapiCtx.isolate.createFunctionTemplate(
     jsCb, cb, emnapiCtx.jsValueFromNapiValue(data), undefined)
   const func = tpl.getFunction()
+  Object.defineProperty(func, 'length', { value: length, configurable: true })
   return emnapiCtx.napiValueFromJsValue(func)
 }
 
@@ -437,4 +438,15 @@ export function _v8_object_template_set_native_data_property (
     getter_side_effect_type,
     setter_side_effect_type
   )
+}
+
+/**
+ * @__deps $emnapiCtx
+ * @__sig vppppi
+ */
+export function _v8_template_set_accessor_property (tpl: Ptr, name: Ptr, getter: Ptr, setter: Ptr, attr: number): void {
+  const t = emnapiCtx.jsValueFromNapiValue<any>(tpl)
+  const key = emnapiCtx.jsValueFromNapiValue<string | symbol>(name)
+  t.setAccessorProperty(key, getter ? emnapiCtx.jsValueFromNapiValue(getter) : undefined,
+    setter ? emnapiCtx.jsValueFromNapiValue(setter) : undefined, attr)
 }

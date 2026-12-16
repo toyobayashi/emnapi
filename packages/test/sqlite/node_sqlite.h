@@ -3,11 +3,9 @@
 
 #if defined(NODE_WANT_INTERNALS) && NODE_WANT_INTERNALS
 
-#include "base_object.h"
+#include "node_sqlite_compat.h"
 #include "lru_cache-inl.h"
-#include "node_mem.h"
 #include "sqlite3.h"
-#include "util.h"
 
 #include <array>
 #include <list>

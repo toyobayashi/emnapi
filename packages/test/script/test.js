@@ -35,6 +35,7 @@ let ignore = [
 const pthread = [
   'v8_hello_world/**/*',
   'v8_array_buffer/**/*',
+  'sqlite/**/*',
   'nan/**/*',
   'nan-extensions/**/*',
   'node-addon-api/**/*',
@@ -53,6 +54,7 @@ if (!require('fs').existsSync(path.join(__dirname, '../../emnapi/include/node/v8
   console.log('v8 headers not found, skipping v8_hello_world tests')
   ignore.push('v8_hello_world/**/*')
   ignore.push('v8_array_buffer/**/*')
+  ignore.push('sqlite/**/*')
   ignore.push('nan/**/*')
 }
 
@@ -60,6 +62,7 @@ if (process.env.EMNAPI_TEST_NATIVE) {
   ignore = [...new Set([
     ...ignore,
     'filename/**/*',
+    'sqlite/**/*',
     'objwrap/objwrapref.test.js',
     '**/{emnapitest,node-addon-api}/**/*'
   ])]

@@ -218,3 +218,52 @@ export function _v8_value_is_string (value: Ptr): number {
   const isFunction = typeof jsValue === 'string'
   return isFunction ? 1 : 0
 }
+
+/**
+ * @__deps $emnapiCtx
+ * @__sig ip
+ */
+export function _v8_value_is_boolean (value: Ptr): int {
+  return typeof emnapiCtx.jsValueFromNapiValue(value) === 'boolean' ? 1 : 0
+}
+
+/**
+ * @__deps $emnapiCtx
+ * @__sig ip
+ */
+export function _v8_value_is_int32 (value: Ptr): int {
+  const v = emnapiCtx.jsValueFromNapiValue(value)
+  return typeof v === 'number' && (v | 0) === v ? 1 : 0
+}
+
+/**
+ * @__deps $emnapiCtx
+ * @__sig ip
+ */
+export function _v8_value_is_bigint (value: Ptr): int {
+  return typeof emnapiCtx.jsValueFromNapiValue(value) === 'bigint' ? 1 : 0
+}
+
+/**
+ * @__deps $emnapiCtx
+ * @__sig ip
+ */
+export function _v8_value_is_array (value: Ptr): int {
+  return Array.isArray(emnapiCtx.jsValueFromNapiValue(value)) ? 1 : 0
+}
+
+/**
+ * @__deps $emnapiCtx
+ * @__sig ip
+ */
+export function _v8_value_is_uint8array (value: Ptr): int {
+  return emnapiCtx.jsValueFromNapiValue(value) instanceof Uint8Array ? 1 : 0
+}
+
+/**
+ * @__deps $emnapiCtx
+ * @__sig ip
+ */
+export function _v8_value_is_promise (value: Ptr): int {
+  return emnapiCtx.jsValueFromNapiValue(value) instanceof Promise ? 1 : 0
+}

@@ -593,3 +593,11 @@ export function _v8_object_delete_private (
 export function _v8_object_new (isolate: Ptr): Ptr {
   return emnapiCtx.napiValueFromJsValue({})
 }
+
+/**
+ * @__deps $emnapiCtx
+ * @__sig pp
+ */
+export function _v8_object_get_prototype (object: Ptr): Ptr {
+  return emnapiCtx.napiValueFromJsValue(Object.getPrototypeOf(emnapiCtx.jsValueFromNapiValue(object)))
+}

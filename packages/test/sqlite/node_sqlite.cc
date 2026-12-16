@@ -1,17 +1,9 @@
 #include "node_sqlite.h"
-#include <path.h>
-#include "base_object-inl.h"
-#include "debug_utils-inl.h"
-#include "env-inl.h"
-#include "memory_tracker-inl.h"
 #include "node.h"
-#include "node_errors.h"
-#include "node_mem-inl.h"
-#include "node_url.h"
-#include "simdutf.h"
 #include "sqlite3.h"
-#include "threadpoolwork-inl.h"
-#include "util-inl.h"
+#if defined(__wasm__)
+#include "emnapi.h"
+#endif
 
 #include <array>
 #include <cinttypes>
@@ -2433,12 +2425,16 @@ void DatabaseSync::LoadExtension(const FunctionCallbackInfo<Value>& args) {
   ToNamespacedPath(env, &path);
   THROW_IF_INSUFFICIENT_PERMISSIONS(
       env, permission::PermissionScope::kFileSystemRead, path.ToStringView());
+#if defined(__wasi__)
+  THROW_ERR_LOAD_SQLITE_EXTENSION(env, "SQLite extensions are unavailable on WASI.");
+#else
   char* errmsg = nullptr;
   const int r =
       sqlite3_load_extension(db->connection_, *path, *entryPoint, &errmsg);
   if (r != SQLITE_OK) {
     isolate->ThrowException(ERR_LOAD_SQLITE_EXTENSION(isolate, errmsg));
   }
+#endif
 }
 
 void DatabaseSync::SetAuthorizer(const FunctionCallbackInfo<Value>& args) {
@@ -3838,6 +3834,12 @@ void Session::Changeset(const FunctionCallbackInfo<Value>& args) {
 
   Local<ArrayBuffer> buffer = ArrayBuffer::New(env->isolate(), nChangeset);
   std::memcpy(buffer->GetBackingStore()->Data(), pChangeset, nChangeset);
+#if defined(__wasm__)
+  napi_value buffer_value = reinterpret_cast<napi_value>(
+      v8::internal::ValueHelper::ValueAsAddress(*buffer));
+  if (emnapi_sync_memory(nullptr, false, &buffer_value, 0, nChangeset) != napi_ok)
+    return;
+#endif
   Local<Uint8Array> uint8Array = Uint8Array::New(buffer, 0, nChangeset);
 
   args.GetReturnValue().Set(uint8Array);
@@ -4008,4 +4010,8 @@ static void Initialize(Local<Object> target,
 }  // namespace sqlite
 }  // namespace node
 
-NODE_BINDING_CONTEXT_AWARE_INTERNAL(sqlite, node::sqlite::Initialize)
+NODE_MODULE_INIT() {
+  auto* isolate = v8::Isolate::GetCurrent();
+  auto current = isolate->GetCurrentContext();
+  node::sqlite::Initialize(exports, v8::Undefined(isolate), current, nullptr);
+}

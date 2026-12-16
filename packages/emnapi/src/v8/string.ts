@@ -149,3 +149,19 @@ export function _v8_string_write_utf8 (
 
   return written
 }
+
+/**
+ * @__deps $emnapiCtx
+ * @__sig ppp
+ */
+export function _v8_symbol_for (isolate: Ptr, name: Ptr): Ptr {
+  return emnapiCtx.napiValueFromJsValue(Symbol.for(String(emnapiCtx.jsValueFromNapiValue(name))))
+}
+
+/**
+ * @__deps $emnapiCtx
+ * @__sig pp
+ */
+export function _v8_symbol_dispose (isolate: Ptr): Ptr {
+  return emnapiCtx.napiValueFromJsValue(Symbol.dispose ?? Symbol.for('nodejs.dispose'))
+}

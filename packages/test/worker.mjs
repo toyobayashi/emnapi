@@ -77,6 +77,8 @@ import { v8, asyncWork, tsfn } from '../../node_modules/@emnapi/core/dist/plugin
       const wasi = new WASI({
         fs,
         version: 'preview1',
+        ...(ENVIRONMENT_IS_NODE && process.env.EMNAPI_TEST_WASI_PREOPENS
+          ? { preopens: JSON.parse(process.env.EMNAPI_TEST_WASI_PREOPENS) } : {}),
         print: ENVIRONMENT_IS_NODE
           ? (...args) => {
               const str = require('util').format(...args)

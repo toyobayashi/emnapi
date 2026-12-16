@@ -1,4 +1,4 @@
-import { from64, makeSetValue, SIZE_TYPE } from 'emscripten:parse-tools'
+import { from64, makeSetValue, makeDynCall, SIZE_TYPE } from 'emscripten:parse-tools'
 
 /**
  * @__sig vpppp
@@ -102,4 +102,67 @@ export function _v8_array_buffer_get_backing_store (
   from64('byte_length')
   if (byte_length) makeSetValue('byte_length', 0, 'byteLength', SIZE_TYPE)
   return pointer
+}
+
+/**
+ * @__deps $emnapiCtx
+ * @__sig pppi
+ */
+export function _v8_array_buffer_new (isolate: Ptr, length: size_t, mode: int): Ptr {
+  from64('length')
+  return emnapiCtx.napiValueFromJsValue(new ArrayBuffer(length))
+}
+
+/**
+ * @__deps $emnapiCtx
+ * @__sig pppp
+ */
+export function _v8_uint8_array_new (buffer: Ptr, offset: size_t, length: size_t): Ptr {
+  from64('offset')
+  from64('length')
+  const value = emnapiCtx.jsValueFromNapiValue<ArrayBufferLike>(buffer)
+  return emnapiCtx.napiValueFromJsValue(new Uint8Array(value!, offset as number, length as number))
+}
+
+/**
+ * @__deps $emnapiCtx
+ * @__deps $emnapiExternalMemory
+ * @__sig vp
+ */
+export function _v8_backing_store_sync (store: Ptr): void {
+  from64('store')
+  const info = emnapiExternalMemory.getBackingStoreInfo(store)
+  if (!info) return
+  const heap = emnapiExternalMemory.getHEAPU8()
+  const data = Number(info.data)
+  const length = Math.min(Number(info.byteLength), emnapiExternalMemory.bufferByteLength(info.arrayBuffer))
+  if (length) new Uint8Array(info.arrayBuffer, 0, length).set(heap.subarray(data, data + length))
+}
+
+/**
+ * @__deps $emnapiCtx
+ * @__deps $emnapiExternalMemory
+ * @__sig ppppp
+ */
+export function _v8_array_buffer_from_data (data: Ptr, length: size_t, owner: Ptr, release: Ptr): Ptr {
+  from64('data')
+  from64('length')
+  from64('owner')
+  from64('release')
+  if (!emnapiCtx.features.finalizer) {
+    emnapiCtx.isolate.throwException(new Error('Backing store ownership requires finalizer support'))
+    return 0
+  }
+  const buffer = new ArrayBuffer(length)
+  if (length) {
+    const offset = data as number
+    new Uint8Array(buffer).set(emnapiExternalMemory.getHEAPU8().subarray(offset, offset + (length as number)))
+    emnapiExternalMemory.registerBackingStore(buffer, offset, length as number)
+  }
+  const call = makeDynCall('vp', 'release')
+  const ref = emnapiCtx.isolate.createReference(buffer)
+  ref.setWeak(owner, value => {
+    if (!emnapiCtx.isAborted()) call(value)
+  })
+  return emnapiCtx.napiValueFromJsValue(buffer)
 }

@@ -545,5 +545,15 @@ if(IS_WASM AND NOT IS_WASM32 AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../emnapi/i
     add_test_v8("nan_ext_bufferownership" "./nan-extensions/bufferownership.cpp" ON)
     add_test_v8("nan_ext_interceptor_fallback" "./nan-extensions/interceptor-fallback.cpp" ON)
     add_test_v8("sqlite" "./sqlite/node_sqlite.cc;./sqlite/sqlite3.c" ON)
+    # Match Node's deps/sqlite/sqlite.gyp feature configuration.
+    target_compile_definitions(sqlite PRIVATE
+      NODE_WANT_INTERNALS=1 SQLITE_DEFAULT_MEMSTATUS=0
+      SQLITE_ENABLE_COLUMN_METADATA SQLITE_ENABLE_DBSTAT_VTAB
+      SQLITE_ENABLE_FTS3 SQLITE_ENABLE_FTS3_PARENTHESIS SQLITE_ENABLE_FTS5
+      SQLITE_ENABLE_GEOPOLY SQLITE_ENABLE_MATH_FUNCTIONS SQLITE_ENABLE_PERCENTILE
+      SQLITE_ENABLE_PREUPDATE_HOOK SQLITE_ENABLE_RBU SQLITE_ENABLE_RTREE SQLITE_ENABLE_SESSION)
+    if(IS_EMSCRIPTEN)
+      target_link_options(sqlite PRIVATE "-sNODERAWFS=1")
+    endif()
   endif()
 endif()

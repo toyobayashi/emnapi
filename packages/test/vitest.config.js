@@ -214,6 +214,8 @@ export default defineConfig({
     ],
     exclude: [
       ...configDefaults.exclude,
+      // SQLite integration tests use host files and Node worker threads.
+      '**/sqlite/**',
       ...(isNonThreadedStandaloneWasm ? nonThreadedStandaloneExcludes : [])
     ],
     browser: {

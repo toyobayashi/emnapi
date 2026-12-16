@@ -11,14 +11,16 @@ declare var emnapiExternalMemory: EmnapiExternalMemoryContext
 declare function emnapiGetHandle (value: napi_value): { status: napi_status; value?: any }
 
 declare interface EmnapiExternalMemoryContext {
-  getHEAPU8 (): Uint8Array
   getBufferFrom (): (buffer: ArrayBufferLike, byteOffset?: number, length?: number) => ArrayBufferView
   bufferByteLength (buffer: ArrayBufferLike): number
   getArrayBufferPointer (arrayBuffer: ArrayBufferLike, shouldCopy: boolean): { address: number }
   setBackingStore (backingStore: Ptr, data: Ptr, byteLength: size_t, arrayBuffer: ArrayBufferLike): void
+  getBackingStoreInfo (backingStore: Ptr): { data: Ptr; byteLength: size_t; arrayBuffer: ArrayBufferLike } | undefined
   getBackingStoreData (backingStore: Ptr): Ptr
+  getHEAPU8 (): Uint8Array
   getBackingStoreByteLength (backingStore: Ptr): size_t
   deleteBackingStore (backingStore: Ptr): void
+  registerBackingStore (buffer: ArrayBuffer, address: number, length: number): void
   registerBufferAllocation (buffer: ArrayBufferView, address: number, length: number): void
 }
 

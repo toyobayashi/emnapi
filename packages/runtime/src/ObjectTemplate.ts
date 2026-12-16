@@ -81,6 +81,7 @@ export interface CallHandlerConfig {
 
 /** @public */
 export class ObjectTemplate extends Template {
+  private _constructorTemplate?: { getFunction: () => { prototype: object } }
   public Ctor: any
 
   public internalFieldCount: number = 0
@@ -93,10 +94,12 @@ export class ObjectTemplate extends Template {
 
   constructor (
     ctx: Isolate,
-    Ctor?: any
+    Ctor?: any,
+    constructorTemplate?: { getFunction: () => { prototype: object } }
   ) {
     super(ctx)
     this.Ctor = Ctor ?? Object
+    this._constructorTemplate = constructorTemplate
   }
 
   setNativeDataProperty (
@@ -303,12 +306,18 @@ export class ObjectTemplate extends Template {
       if (!result.intercepted) return Reflect.getOwnPropertyDescriptor(target, property)
       if (result.value === undefined) return undefined
       const attr = Number(result.value)
-      return {
-        value: Reflect.get(target, property, target),
+      const descriptor = {
+        value: Reflect.get(proxy, property),
         writable: !(attr & 1),
         enumerable: !(attr & 2),
         configurable: !(attr & 4)
       }
+      // Proxy invariants require non-configurable properties to exist on
+      // the target before their descriptors can be reported.
+      if (!descriptor.configurable && !Reflect.getOwnPropertyDescriptor(target, property)) {
+        Object.defineProperty(target, property, descriptor)
+      }
+      return descriptor
     }
 
     let proxy: any
@@ -445,7 +454,9 @@ export class ObjectTemplate extends Template {
         ctx.throwException(err)
       }
     }
-    this.applyToInstance(instance)
-    return instance
+    if (this._constructorTemplate) {
+      Object.setPrototypeOf(instance, this._constructorTemplate.getFunction().prototype)
+    }
+    return this.applyToInstance(instance)
   }
 }

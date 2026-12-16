@@ -222,6 +222,12 @@ export function $emnapiSyncMemory<T extends ArrayBufferLike | ArrayBufferView> (
   offset = offset >>> 0
   let view: Uint8Array
   if (emnapiExternalMemory.isArrayBuffer(arrayBufferOrView) || emnapiExternalMemory.isSharedArrayBuffer(arrayBufferOrView)) {
+    // Empty buffers have no wasm allocation to synchronize.
+    if (emnapiExternalMemory.bufferByteLength(arrayBufferOrView) === 0 && offset === 0 &&
+        (len === undefined || len === 0 || len === -1 || len === 4294967295) &&
+        !emnapiExternalMemory.isDetachedArrayBuffer(arrayBufferOrView)) {
+      return arrayBufferOrView as (T extends ArrayBufferView ? ArrayBufferView : T)
+    }
     const pointer = emnapiExternalMemory.getArrayBufferPointer(arrayBufferOrView, false).address
     if (!pointer) throw new Error('Unknown ArrayBuffer address')
     // a resizable or growable buffer can be longer than emnapi's copy of it
@@ -275,11 +281,19 @@ export function $emnapiSyncMemory<T extends ArrayBufferLike | ArrayBufferView> (
  * @__sig ipippp
  */
 export function emnapi_sync_memory (env: napi_env, js_to_wasm: bool, arraybuffer_or_view: Pointer<napi_value>, offset: size_t, len: size_t): napi_status {
-  let v: napi_value
+  if (!env) {
+    return syncMemory()
+  }
 
   return $PREAMBLE!(env, (envObject) => {
-    $CHECK_ARG!(envObject, arraybuffer_or_view)
+    const status = syncMemory()
+    if (status !== napi_status.napi_ok) return envObject.setLastError(status)
+    return $GET_RETURN_STATUS!(envObject)
+  })
 
+  function syncMemory (): napi_status {
+    if (!arraybuffer_or_view) return napi_status.napi_invalid_arg
+    let v: napi_value
     from64('arraybuffer_or_view')
     from64('offset')
     from64('len')
@@ -291,7 +305,7 @@ export function emnapi_sync_memory (env: napi_env, js_to_wasm: bool, arraybuffer
     const isDataView = jsValue instanceof DataView
     const isTypedArray = ArrayBuffer.isView(jsValue) && !isDataView
     if (!isArrayBuffer && !isTypedArray && !isDataView && !emnapiExternalMemory.isSharedArrayBuffer(jsValue)) {
-      return envObject.setLastError(napi_status.napi_invalid_arg)
+      return napi_status.napi_invalid_arg
     }
     const ret = $emnapiSyncMemory(Boolean(js_to_wasm), jsValue, offset, len)
 
@@ -301,8 +315,8 @@ export function emnapi_sync_memory (env: napi_env, js_to_wasm: bool, arraybuffer
       makeSetValue('arraybuffer_or_view', 0, 'v', '*')
     }
 
-    return $GET_RETURN_STATUS!(envObject)
-  })
+    return napi_status.napi_ok
+  }
 }
 
 export function $emnapiGetMemoryAddress (arrayBufferOrView: ArrayBufferLike | ArrayBufferView): ArrayBufferPointer {

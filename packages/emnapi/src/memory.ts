@@ -83,9 +83,11 @@ export const emnapiExternalMemory: {
   viewLength: (view: ArrayBufferView) => number
   getBufferFrom: () => (buffer: ArrayBufferLike, byteOffset?: number, length?: number) => ArrayBufferView
   setBackingStore: (backingStore: Ptr, data: Ptr, byteLength: size_t, arrayBuffer: ArrayBufferLike) => void
+  getBackingStoreInfo: (backingStore: Ptr) => { data: Ptr; byteLength: size_t; arrayBuffer: ArrayBufferLike } | undefined
   getBackingStoreData: (backingStore: Ptr) => Ptr
   getBackingStoreByteLength: (backingStore: Ptr) => size_t
   deleteBackingStore: (backingStore: Ptr) => void
+  registerBackingStore: (buffer: ArrayBuffer, address: number, length: number) => void
   registerBufferAllocation: (buffer: ArrayBufferView, address: number, length: number) => void
   getOrUpdateMemoryView: <T extends ArrayBufferView>(view: T) => T
   getArrayBufferPointer: (arrayBuffer: ArrayBufferLike, shouldCopy: boolean) => ArrayBufferPointer
@@ -376,6 +378,10 @@ export const emnapiExternalMemory: {
     emnapiExternalMemory.backingStoreTable.set(backingStore, { data, byteLength, arrayBuffer })
   },
 
+  getBackingStoreInfo: function (backingStore: Ptr) {
+    return emnapiExternalMemory.backingStoreTable.get(backingStore)
+  },
+
   getBackingStoreData: function (backingStore: Ptr): Ptr {
     return emnapiExternalMemory.backingStoreTable.get(backingStore)?.data ?? 0
   },
@@ -386,6 +392,18 @@ export const emnapiExternalMemory: {
 
   deleteBackingStore: function (backingStore: Ptr): void {
     emnapiExternalMemory.backingStoreTable.delete(backingStore)
+  },
+
+  // The native BackingStore owns this allocation until the JS buffer is
+  // collected. Register it for explicit emnapi_sync_memory calls.
+  registerBackingStore: function (buffer: ArrayBuffer, address: number, length: number): void {
+    emnapiExternalMemory.table.set(buffer, {
+      address,
+      ownership: ReferenceOwnership.kRuntime,
+      runtimeAllocated: 1,
+      capacity: length,
+      copied: length
+    })
   },
 
   registerBufferAllocation: function (buffer: ArrayBufferView, address: number, length: number): void {
