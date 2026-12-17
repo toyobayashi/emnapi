@@ -443,7 +443,7 @@ export function _v8_object_get_aligned_pointer_in_internal_field (
 ): Ptr {
   const objValue = emnapiCtx.jsValueFromNapiValue(obj)
   const value = emnapiCtx.isolate.getInternalField(objValue, index)
-  return value
+  return value ?? 0
 }
 
 /**

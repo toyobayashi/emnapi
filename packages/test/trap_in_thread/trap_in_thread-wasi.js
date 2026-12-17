@@ -1,7 +1,7 @@
 /* eslint-disable no-undef */
 /* eslint-disable camelcase */
 
-import * as wasmUtil from '../../../node_modules/@tybys/wasm-util/dist/wasm-util.esm.js'
+import * as wasmUtil from '../../../node_modules/@tybys/wasm-util/dist/wasm-util.js'
 import * as emnapiCore from '../../../node_modules/@emnapi/core/dist/emnapi-core.js'
 import * as emnapi from '../../runtime/dist/emnapi.js'
 

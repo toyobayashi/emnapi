@@ -25,29 +25,6 @@ export async function destroyContext () {
   for (const env of envs) env.dispose()
 }
 
-// The WASI shim supplies Linux open flags. Translate them on other hosts.
-function createWasiFs () {
-  if (process.platform === 'linux') return fs
-  const flags = [
-    [1, 'O_WRONLY'], [2, 'O_RDWR'], [64, 'O_CREAT'], [128, 'O_EXCL'],
-    [512, 'O_TRUNC'], [1024, 'O_APPEND'], [2048, 'O_NONBLOCK'],
-    [4096, 'O_DSYNC'], [65536, 'O_DIRECTORY'], [131072, 'O_NOFOLLOW'],
-    [1048576, 'O_SYNC']
-  ]
-  return Object.assign(Object.create(fs), {
-    openSync (path, mode, ...args) {
-      if (typeof mode === 'number') {
-        let translated = 0
-        for (const [bit, name] of flags) {
-          if ((mode & bit) === bit) translated |= fs.constants[name] || 0
-        }
-        mode = translated
-      }
-      return fs.openSync(path, mode, ...args)
-    }
-  })
-}
-
 function getDir () {
   let buildDir
   if (process.env.EMNAPI_TEST_WASI_THREADS) {
@@ -121,7 +98,7 @@ export function loadPath (request, options) {
       let wasmMemory = memory
       const wasi = new WASI({
         version: 'preview1',
-        fs: wasiPreopens ? createWasiFs() : fs,
+        fs,
         ...(wasiPreopens ? { preopens: wasiPreopens } : {})
       })
       if (memory && process.env.EMNAPI_TEST_WASI_THREADS) {

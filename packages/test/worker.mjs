@@ -60,7 +60,7 @@ import { v8, asyncWork, tsfn } from '../../node_modules/@emnapi/core/dist/plugin
       const { Buffer } = await import('buffer')
       globalThis.Buffer = Buffer
       const memfs = await import('../../node_modules/memfs-browser/dist/memfs.esm.js')
-      const wasmUtil = await import('../../node_modules/@tybys/wasm-util/dist/wasm-util.esm.js')
+      const wasmUtil = await import('../../node_modules/@tybys/wasm-util/dist/wasm-util.js')
       const { Volume, createFsFromVolume } = memfs
       fs = createFsFromVolume(Volume.fromJSON({
         '/': null

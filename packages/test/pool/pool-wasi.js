@@ -1,14 +1,13 @@
 /* eslint-disable no-undef */
 /* eslint-disable camelcase */
 if (typeof self !== 'undefined') {
-  importScripts('../../../node_modules/@tybys/wasm-util/dist/wasm-util.min.js')
   importScripts('../../core/dist/emnapi-core.js')
   importScripts('../../runtime/dist/emnapi.js')
 }
 
 ;(async function main () {
+  const { WASI } = await import('../../../node_modules/@tybys/wasm-util/dist/wasm-util.js')
   const init = function () {
-    const { WASI } = wasmUtil
     const { createAddonModule, loadAddon } = emnapiCore
     const { getDefaultContext } = emnapi
     const wasi = new WASI()
