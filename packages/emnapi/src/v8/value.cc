@@ -22,6 +22,12 @@ extern "C" {
   V8_EXTERN bool _v8_value_is_number(const Value*);
   V8_EXTERN bool _v8_value_is_array_buffer_view(const Value*);
   V8_EXTERN bool _v8_value_is_object(const Value*);
+  V8_EXTERN bool _v8_value_is_boolean(const Value*);
+  V8_EXTERN bool _v8_value_is_int32(const Value*);
+  V8_EXTERN bool _v8_value_is_bigint(const Value*);
+  V8_EXTERN bool _v8_value_is_array(const Value*);
+  V8_EXTERN bool _v8_value_is_uint8array(const Value*);
+  V8_EXTERN bool _v8_value_is_promise(const Value*);
 }
 
 void Value::CheckCast(Data*) {}
@@ -95,6 +101,30 @@ bool Value::IsArrayBufferView() const {
 
 bool Value::IsObject() const {
   return _v8_value_is_object(v8impl::HandleValuePointer(this));
+}
+
+bool Value::IsBoolean() const {
+  return _v8_value_is_boolean(v8impl::HandleValuePointer(this));
+}
+
+bool Value::IsInt32() const {
+  return _v8_value_is_int32(v8impl::HandleValuePointer(this));
+}
+
+bool Value::IsBigInt() const {
+  return _v8_value_is_bigint(v8impl::HandleValuePointer(this));
+}
+
+bool Value::IsArray() const {
+  return _v8_value_is_array(v8impl::HandleValuePointer(this));
+}
+
+bool Value::IsUint8Array() const {
+  return _v8_value_is_uint8array(v8impl::HandleValuePointer(this));
+}
+
+bool Value::IsPromise() const {
+  return _v8_value_is_promise(v8impl::HandleValuePointer(this));
 }
 
 MaybeLocal<Object> Value::ToObject(Local<Context> context) const {

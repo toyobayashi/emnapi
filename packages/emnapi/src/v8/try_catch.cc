@@ -47,4 +47,6 @@ void TryCatch::Reset() {
   _v8_trycatch_reset(this);
 }
 
+bool TryCatch::CanContinue() const { return true; }
+
 }

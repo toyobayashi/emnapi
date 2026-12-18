@@ -11,6 +11,8 @@ extern "C" {
   V8_EXTERN uint32_t _v8_uint32_value(const Uint32*);
   V8_EXTERN int32_t _v8_int32_value(const Int32*);
   V8_EXTERN internal::Address _v8_number_object_new(Isolate* isolate, double value);
+  V8_EXTERN internal::Address _v8_bigint_new(Isolate*, int64_t);
+  V8_EXTERN void _v8_bigint_int64(const BigInt*, int64_t*, bool*);
 }
 
 void Number::CheckCast(v8::Data*) {}
@@ -57,6 +59,16 @@ Local<Integer> Integer::New(Isolate* isolate, int32_t value) {
 Local<Value> NumberObject::New(Isolate* isolate, double value) {
   auto n = _v8_number_object_new(isolate, value);
   return v8impl::V8LocalValueFromAddress(n);
+}
+
+Local<BigInt> BigInt::New(Isolate* isolate, int64_t value) {
+  return v8impl::V8LocalValueFromAddress(_v8_bigint_new(isolate, value)).As<BigInt>();
+}
+
+int64_t BigInt::Int64Value(bool* lossless) const {
+  int64_t result = 0;
+  _v8_bigint_int64(v8impl::HandleValuePointer(this), &result, lossless);
+  return result;
 }
 
 }

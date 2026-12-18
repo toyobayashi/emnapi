@@ -80,9 +80,15 @@ function emscripten_get_now () {
 
 export function loadPath (request, options) {
   try {
+    const wasiPreopens = options && options.wasiPreopens
+    const nodeFSRoot = options && options.nodeFSRoot
     const memory = options && options.memory
     const addonOptions = options && { ...options }
-    if (addonOptions) delete addonOptions.memory
+    if (addonOptions) {
+      delete addonOptions.memory
+      delete addonOptions.wasiPreopens
+      delete addonOptions.nodeFSRoot
+    }
 
     if (process.env.EMNAPI_TEST_NATIVE) {
       return import(/* @vite-ignore */ request)
@@ -92,7 +98,8 @@ export function loadPath (request, options) {
       let wasmMemory = memory
       const wasi = new WASI({
         version: 'preview1',
-        fs
+        fs,
+        ...(wasiPreopens ? { preopens: wasiPreopens } : {})
       })
       if (memory && process.env.EMNAPI_TEST_WASI_THREADS) {
         // The shared memory was initialized by the parent instance. Avoid rerunning the reactor's _initialize.
@@ -115,7 +122,9 @@ export function loadPath (request, options) {
               onCreateWorker () {
                 return new Worker(new URL('./worker.mjs', import.meta.url), {
                   type: 'module',
-                  env: process.env,
+                  env: wasiPreopens
+                    ? { ...process.env, EMNAPI_TEST_WASI_PREOPENS: JSON.stringify(wasiPreopens) }
+                    : process.env,
                   execArgv: ['--experimental-wasi-unstable-preview1']
                 })
               }
@@ -279,6 +288,10 @@ export function loadPath (request, options) {
             return defaultResult
           }
         }).then((Module) => {
+          if (nodeFSRoot && typeof window === 'undefined') {
+            Module.FS.mkdirTree(nodeFSRoot)
+            Module.FS.mount(Module.NODEFS, { root: nodeFSRoot }, nodeFSRoot)
+          }
           p.Module = Module
           if (process.env.EMNAPI_TEST_4GB) {
             Module._malloc(2147483648)

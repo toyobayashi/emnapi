@@ -29,6 +29,7 @@ const isNonThreadedStandaloneWasm = Boolean(
   browserEnv.EMNAPI_TEST_WASM32
 )
 const nonThreadedStandaloneExcludes = [
+  '**/sqlite/**',
   '**/v8_hello_world/**',
   '**/v8_array_buffer/**',
   '**/nan/**',
@@ -90,6 +91,12 @@ function legacyTestFiles () {
           import { test } from 'vitest'
           test.skip(${JSON.stringify(name)}, () => {})
         `
+      }
+      if (name === 'sqlite/sqlite.test.js') {
+        return "import { test } from 'vitest'\nimport { loadSQLiteSuite } from " +
+          JSON.stringify(browserDir + 'sqlite-suite.mjs') +
+          "\ntest('Node SQLite upstream suite', async () => { await loadSQLiteSuite() }, 120000)"
+
       }
       const reason = browserEquivalentTests.get(name)
       if (reason) {
@@ -165,7 +172,17 @@ export default defineConfig({
     include: [
       '@tybys/wasm-util',
       'assert',
+      'node:util',
+      'node:path',
+      'node:stream',
+      'node:events',
+      'node:assert',
       'path',
+      'stream',
+      'events',
+      'buffer',
+      'process',
+      'timers',
       'util',
       'vite-plugin-node-polyfills/shims/buffer',
       'vite-plugin-node-polyfills/shims/global',
@@ -180,6 +197,43 @@ export default defineConfig({
   },
   plugins: [
     emscriptenWorkerScripts(),
+    {
+      name: 'sqlite-browser-modules',
+      enforce: 'pre',
+      resolveId (source, importer) {
+        if (!importer || !importer.startsWith(testDir + 'sqlite/')) return
+        const modules = {
+          'node:test': 'sqlite-node-test.mjs',
+          '../common.js': 'common.js',
+          '../tmpdir': 'sqlite-tmpdir.mjs',
+          '../tmpdir.js': 'sqlite-tmpdir.mjs',
+          '../gc': 'sqlite-gc.mjs',
+          'node:fs': 'sqlite-fs.mjs',
+          'node:url': 'sqlite-url.mjs',
+          'node:worker_threads': 'worker-threads.mjs',
+          worker_threads: 'worker-threads.mjs'
+        }
+        if (modules[source]) return browserDir + modules[source]
+      },
+      transform (source, id) {
+        const filename = id.split('?')[0]
+        if (!filename.startsWith(testDir + 'sqlite/')) return
+        if (filename.endsWith('/sqlite-binding.js')) {
+          return "export default globalThis[Symbol.for('emnapi.test.sqlite')]"
+        }
+        if (!/\/(test-sqlite.*|next-db)\.js$/.test(filename)) return
+        const imports = []
+        const code = source.replace(/\brequire\((['"])([^'"]+)\1\)/g, (match, quote, specifier) => {
+          // These requires are inside the skipped Node worker source string.
+          if (filename.endsWith('/test-sqlite-timeout.js') &&
+              (specifier === './util.mjs' || specifier === './tmpdir')) return match
+          const name = '__sqliteImport' + imports.length
+          imports.push('import * as ' + name + ' from ' + JSON.stringify(specifier))
+          return '(' + name + '.default ?? ' + name + ')'
+        }).replace('module.exports = { nextDb };', 'export { nextDb };')
+        return imports.join('\n') + '\n' + code
+      }
+    },
     legacyTestFiles(),
     commonjs({
       filter (id) {
@@ -212,6 +266,14 @@ export default defineConfig({
   ],
   test: {
     testTimeout: process.env.CI ? 60_000 : 15_000,
+    reporters: ['default'],
+    silent: false,
+    onConsoleLog (log) {
+      const prefix = '[sqlite-test] '
+      if (!log.startsWith(prefix)) return
+      process.stdout.write(log.slice(prefix.length).trimEnd() + '\n')
+      return false
+    },
     setupFiles: ['./browser/setup.mjs'],
     include: [
       './**/*.test.js',

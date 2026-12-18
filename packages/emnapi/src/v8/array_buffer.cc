@@ -1,6 +1,8 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <new>
+#include <memory>
 
 #include "v8_impl.h"
 
@@ -26,25 +28,59 @@ extern "C" {
       internal::Address backing_store);
   V8_EXTERN void _v8_backing_store_delete(
       internal::Address backing_store);
+  V8_EXTERN internal::Address _v8_array_buffer_new(Isolate*, size_t,
+                                                  BackingStoreInitializationMode);
+  V8_EXTERN internal::Address _v8_uint8_array_new(internal::Address, size_t, size_t);
+  V8_EXTERN void _v8_backing_store_sync(internal::Address);
+  V8_EXTERN internal::Address _v8_array_buffer_from_data(
+      const void*, size_t, void*, void (*)(void*));
 }
 
-BackingStore::BackingStore()
-{
+namespace {
+// BackingStore is an opaque V8 type. The emnapi implementation stores its
+// metadata here; mapped stores also retain the JS buffer in ExternalMemory.
+struct StoreData {
+  bool mapped;
+  void* data;
+  size_t length;
+  BackingStore::DeleterCallback deleter;
+  void* deleter_data;
+};
+
+BackingStore* NewStore(StoreData data) {
+  void* storage = ::operator new(sizeof(StoreData));
+  new (storage) StoreData(data);
+  return reinterpret_cast<BackingStore*>(storage);
 }
+
+StoreData* Store(BackingStore* store) {
+  return reinterpret_cast<StoreData*>(store);
+}
+const StoreData* Store(const BackingStore* store) {
+  return reinterpret_cast<const StoreData*>(store);
+}
+
+void FreeStore(void* data, size_t, void*) { std::free(data); }
+void ReleaseSharedStore(void* data) {
+  delete static_cast<std::shared_ptr<BackingStore>*>(data);
+}
+}  // namespace
+
+BackingStore::BackingStore() {}
 
 BackingStore::~BackingStore() {
-  _v8_backing_store_delete(reinterpret_cast<internal::Address>(this));
+  auto* store = Store(this);
+  if (store->mapped) {
+    _v8_backing_store_delete(reinterpret_cast<internal::Address>(this));
+  } else if (store->deleter) {
+    store->deleter(store->data, store->length, store->deleter_data);
+  }
 }
 
-void* BackingStore::Data() const {
-  return reinterpret_cast<void*>(_v8_backing_store_data(
-      reinterpret_cast<internal::Address>(this)));
-}
+void* BackingStore::Data() const { return Store(this)->data; }
+size_t BackingStore::ByteLength() const { return Store(this)->length; }
 
-size_t BackingStore::ByteLength() const {
-  return _v8_backing_store_byte_length(
-      reinterpret_cast<internal::Address>(this));
-}
+void BackingStore::EmptyDeleter(void*, size_t, void*) {}
 
 size_t ArrayBuffer::ByteLength() const {
   return _v8_array_buffer_byte_length(
@@ -56,18 +92,62 @@ std::shared_ptr<BackingStore> ArrayBuffer::GetBackingStore() {
   const internal::Address buffer = internal::ValueHelper::ValueAsAddress(this);
   internal::Address data = _v8_array_buffer_get_backing_store(
       buffer, &byte_length);
-  void* token = std::malloc(1);
-  std::shared_ptr<BackingStore> backing_store(
-      reinterpret_cast<BackingStore*>(token),
-      [](BackingStore* store) {
-        _v8_backing_store_delete(
-            reinterpret_cast<internal::Address>(store));
-        std::free(store);
-      });
+  std::shared_ptr<BackingStore> backing_store(NewStore({
+      true, reinterpret_cast<void*>(data), byte_length, nullptr, nullptr}));
   _v8_backing_store_set(
       reinterpret_cast<internal::Address>(backing_store.get()),
       buffer, data, byte_length);
   return backing_store;
+}
+
+std::unique_ptr<BackingStore> ArrayBuffer::NewBackingStore(
+    Isolate*, size_t length, BackingStoreInitializationMode mode,
+    BackingStoreOnFailureMode on_failure) {
+  void* data = std::malloc(length ? length : 1);
+  if (!data) {
+    if (on_failure == BackingStoreOnFailureMode::kOutOfMemory) std::abort();
+    return {};
+  }
+  if (mode == BackingStoreInitializationMode::kZeroInitialized && length)
+    std::memset(data, 0, length);
+  return std::unique_ptr<BackingStore>(NewStore({false, data, length, FreeStore, nullptr}));
+}
+
+std::unique_ptr<BackingStore> ArrayBuffer::NewBackingStore(
+    void* data, size_t length, BackingStore::DeleterCallback deleter,
+    void* deleter_data) {
+  return std::unique_ptr<BackingStore>(NewStore(
+      {false, data, length, deleter, deleter_data}));
+}
+
+Local<ArrayBuffer> ArrayBuffer::New(Isolate* isolate, size_t length,
+                                    BackingStoreInitializationMode mode) {
+  return v8impl::V8LocalValueFromAddress(_v8_array_buffer_new(isolate, length, mode))
+      .As<ArrayBuffer>();
+}
+
+Local<Uint8Array> Uint8Array::New(Local<ArrayBuffer> buffer, size_t offset, size_t length) {
+  if (buffer.IsEmpty()) return {};
+  return v8impl::V8LocalValueFromAddress(_v8_uint8_array_new(
+      internal::ValueHelper::ValueAsAddress(*buffer), offset, length)).As<Uint8Array>();
+}
+
+Local<ArrayBuffer> ArrayBuffer::New(Isolate*, std::shared_ptr<BackingStore> store) {
+  if (!store) return {};
+  if (Store(store.get())->mapped) {
+    // Publish writes made through Data() to the original JS buffer first.
+    _v8_backing_store_sync(reinterpret_cast<internal::Address>(store.get()));
+  }
+  // Keep the native allocation alive until the JS buffer is collected.
+  // Wasm linear memory cannot be adopted as a standalone JS ArrayBuffer.
+  auto* owner = new std::shared_ptr<BackingStore>(std::move(store));
+  auto address = _v8_array_buffer_from_data((*owner)->Data(), (*owner)->ByteLength(),
+                                            owner, ReleaseSharedStore);
+  if (!address) {
+    delete owner;
+    return {};
+  }
+  return v8impl::V8LocalValueFromAddress(address).As<ArrayBuffer>();
 }
 
 void* ArrayBuffer::Data() const {

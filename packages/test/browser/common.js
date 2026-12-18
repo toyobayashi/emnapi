@@ -9,10 +9,12 @@ function mustCall (fn = () => {}, exact = 1) {
   }
   const record = { actual: 0, exact, fn }
   calls.push(record)
-  return function (...args) {
+  const wrapped = function (...args) {
     record.actual++
     return Reflect.apply(fn, this, args)
   }
+  Object.defineProperty(wrapped, 'length', { value: fn.length })
+  return wrapped
 }
 
 function mustCallAtLeast (fn = () => {}, minimum = 1) {

@@ -87,6 +87,8 @@ extern "C" {
     int length,
     int behavior,
     int side_effect_type);
+  V8_EXTERN void _v8_template_set_accessor_property(internal::Address, internal::Address,
+      internal::Address, internal::Address, int);
 }
 
 namespace {
@@ -534,6 +536,40 @@ MaybeLocal<Function> Function::New(
     length, static_cast<int>(behavior), static_cast<int>(side_effect_type));
   if (!func_value) return MaybeLocal<Function>();
   return v8impl::V8LocalValueFromAddress(func_value).As<Function>();
+}
+
+Local<DictionaryTemplate> DictionaryTemplate::New(
+    Isolate* isolate, MemorySpan<const std::string_view> names) {
+  auto array = Array::New(isolate, static_cast<int>(names.size()));
+  auto context = isolate->GetCurrentContext();
+  for (size_t n = 0; n < names.size(); ++n) {
+    auto key = String::NewFromUtf8(isolate, names[n].data(),
+        NewStringType::kNormal, names[n].size()).ToLocalChecked();
+    array->Set(context, static_cast<uint32_t>(n), key).Check();
+  }
+  return array.As<DictionaryTemplate>();
+}
+
+Local<Object> DictionaryTemplate::NewInstance(
+    Local<Context> context, MemorySpan<MaybeLocal<Value>> values) {
+  auto isolate = context->GetIsolate();
+  auto keys = v8impl::V8LocalValueFromAddress(
+      internal::ValueHelper::ValueAsAddress(this)).As<Array>();
+  auto obj = Object::New(isolate);
+  for (size_t n = 0; n < values.size(); ++n) {
+    Local<Value> value, key;
+    if (!values[n].ToLocal(&value)) continue;
+    if (!keys->Get(context, static_cast<uint32_t>(n)).ToLocal(&key)) return {};
+    if (obj->Set(context, key, value).IsNothing()) return {};
+  }
+  return obj;
+}
+
+void Template::SetAccessorProperty(Local<Name> name, Local<FunctionTemplate> getter,
+                                   Local<FunctionTemplate> setter, PropertyAttribute attr) {
+  _v8_template_set_accessor_property(internal::ValueHelper::ValueAsAddress(this),
+      v8impl::AddressFromV8LocalValue(name), v8impl::AddressFromV8LocalValue(getter),
+      v8impl::AddressFromV8LocalValue(setter), attr);
 }
 
 }

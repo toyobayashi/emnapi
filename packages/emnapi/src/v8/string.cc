@@ -16,6 +16,8 @@ extern "C" {
   V8_EXTERN internal::Address _v8_regex_new(Context* context, internal::Address pattern, int flags);
   V8_EXTERN internal::Address _v8_string_object_new(Isolate* isolate, internal::Address value);
   V8_EXTERN internal::Address _v8_string_object_value_of(const StringObject* self);
+  V8_EXTERN internal::Address _v8_symbol_for(Isolate*, internal::Address);
+  V8_EXTERN internal::Address _v8_symbol_dispose(Isolate*);
 }
 
 void String::CheckCast(v8::Data*) {}
@@ -128,6 +130,20 @@ String::Utf8Value::~Utf8Value() {
   delete[] str_;
   str_ = nullptr;
   length_ = 0;
+}
+
+Local<String> String::NewFromUtf8Literal(Isolate* isolate, const char* literal,
+                                        NewStringType type, int length) {
+  return NewFromUtf8(isolate, literal, type, length).ToLocalChecked();
+}
+
+Local<Symbol> Symbol::For(Isolate* isolate, Local<String> name) {
+  return v8impl::V8LocalValueFromAddress(
+      _v8_symbol_for(isolate, v8impl::AddressFromV8LocalValue(name))).As<Symbol>();
+}
+
+Local<Symbol> Symbol::GetDispose(Isolate* isolate) {
+  return v8impl::V8LocalValueFromAddress(_v8_symbol_dispose(isolate)).As<Symbol>();
 }
 
 }

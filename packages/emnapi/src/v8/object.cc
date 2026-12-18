@@ -39,6 +39,7 @@ extern "C" {
     internal::Address data, PropertyAttribute attribute,
     SideEffectType getter_side_effect_type, SideEffectType setter_side_effect_type,
     int* success);
+  V8_EXTERN internal::Address _v8_object_get_prototype(Object*);
 }
 
 namespace {
@@ -287,6 +288,25 @@ Local<Data> Object::SlowGetInternalField(int index) {
   internal::Address data_value = _v8_object_get_internal_field(v8impl::HandleValuePointer(this), index);
   if (!data_value) return Local<Data>();
   return v8impl::V8LocalValueFromAddress(data_value).As<Data>();
+}
+
+Isolate* Object::GetIsolate() { return Isolate::GetCurrent(); }
+
+Local<Value> Object::GetPrototypeV2() {
+  return v8impl::V8LocalValueFromAddress(_v8_object_get_prototype(v8impl::HandleValuePointer(this)));
+}
+
+Maybe<bool> Object::SetPrototypeV2(Local<Context> context, Local<Value> prototype) {
+  return SetPrototype(context, prototype);
+}
+
+Local<Object> Object::New(Isolate* isolate, Local<Value> prototype,
+                          Local<Name>* names, Local<Value>* values, size_t length) {
+  auto obj = New(isolate);
+  auto context = isolate->GetCurrentContext();
+  if (!prototype.IsEmpty()) obj->SetPrototype(context, prototype).Check();
+  for (size_t n = 0; n < length; ++n) obj->Set(context, names[n], values[n]).Check();
+  return obj;
 }
 
 }

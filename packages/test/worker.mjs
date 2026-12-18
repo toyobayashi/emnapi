@@ -60,7 +60,7 @@ import { v8, asyncWork, tsfn } from '../../node_modules/@emnapi/core/dist/plugin
       const { Buffer } = await import('buffer')
       globalThis.Buffer = Buffer
       const memfs = await import('../../node_modules/memfs-browser/dist/memfs.esm.js')
-      const wasmUtil = await import('../../node_modules/@tybys/wasm-util/dist/wasm-util.esm.js')
+      const wasmUtil = await import('../../node_modules/@tybys/wasm-util/dist/wasm-util.js')
       const { Volume, createFsFromVolume } = memfs
       fs = createFsFromVolume(Volume.fromJSON({
         '/': null
@@ -77,6 +77,8 @@ import { v8, asyncWork, tsfn } from '../../node_modules/@emnapi/core/dist/plugin
       const wasi = new WASI({
         fs,
         version: 'preview1',
+        ...(ENVIRONMENT_IS_NODE && process.env.EMNAPI_TEST_WASI_PREOPENS
+          ? { preopens: JSON.parse(process.env.EMNAPI_TEST_WASI_PREOPENS) } : {}),
         print: ENVIRONMENT_IS_NODE
           ? (...args) => {
               const str = require('util').format(...args)

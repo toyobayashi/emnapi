@@ -443,7 +443,7 @@ export function _v8_object_get_aligned_pointer_in_internal_field (
 ): Ptr {
   const objValue = emnapiCtx.jsValueFromNapiValue(obj)
   const value = emnapiCtx.isolate.getInternalField(objValue, index)
-  return value
+  return value ?? 0
 }
 
 /**
@@ -592,4 +592,12 @@ export function _v8_object_delete_private (
  */
 export function _v8_object_new (isolate: Ptr): Ptr {
   return emnapiCtx.napiValueFromJsValue({})
+}
+
+/**
+ * @__deps $emnapiCtx
+ * @__sig pp
+ */
+export function _v8_object_get_prototype (object: Ptr): Ptr {
+  return emnapiCtx.napiValueFromJsValue(Object.getPrototypeOf(emnapiCtx.jsValueFromNapiValue(object)))
 }

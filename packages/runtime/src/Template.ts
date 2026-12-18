@@ -17,6 +17,7 @@ export enum PropertyAttribute {
 /** @public */
 export class Template {
   protected ctx: Isolate
+  protected _accessorProperties = new Map<string | symbol, [FunctionTemplate | undefined, FunctionTemplate | undefined, number]>()
   protected _properties: Map<string | symbol, [any, number]> = new Map()
 
   public constructor (ctx: Isolate) {
@@ -27,7 +28,19 @@ export class Template {
     this._properties.set(name, [value, attr])
   }
 
+  public setAccessorProperty (name: string | symbol, getter: FunctionTemplate | undefined, setter: FunctionTemplate | undefined, attr: number): void {
+    this._accessorProperties.set(name, [getter, setter, attr])
+  }
+
   protected _addPropertiesToInstance (instance: any): void {
+    this._accessorProperties.forEach(([getter, setter, attr], name) => {
+      Object.defineProperty(instance, name, {
+        get: getter?.getFunction(),
+        set: setter?.getFunction(),
+        enumerable: !(attr & 2),
+        configurable: !(attr & 4)
+      })
+    })
     this._properties.forEach((property, name) => {
       const [v, attr] = property
       if (v instanceof Template) {

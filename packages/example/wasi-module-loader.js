@@ -25,7 +25,7 @@ async function getFs () {
 }
 
 async function getWasi () {
-  return ENVIRONMENT_IS_NODE ? (await import('node:wasi')).WASI : (await import('../../node_modules/@tybys/wasm-util/dist/wasm-util.esm.js')).WASI
+  return ENVIRONMENT_IS_NODE ? (await import('node:wasi')).WASI : (await import('../../node_modules/@tybys/wasm-util/dist/wasm-util.js')).WASI
 }
 
 async function getWorker () {

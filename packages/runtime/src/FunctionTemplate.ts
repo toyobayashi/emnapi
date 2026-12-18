@@ -53,7 +53,7 @@ export class FunctionTemplate extends Template {
 
   instanceTemplate (): ObjectTemplate {
     if (!this._instanceTemplate) {
-      this._instanceTemplate = new ObjectTemplate(this.ctx)
+      this._instanceTemplate = new ObjectTemplate(this.ctx, Object, this)
     }
     return this._instanceTemplate
   }

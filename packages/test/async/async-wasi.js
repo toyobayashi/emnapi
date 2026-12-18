@@ -3,7 +3,7 @@
 
 ;(async function main () {
   const init = async function () {
-    const { WASI } = await import('../../../node_modules/@tybys/wasm-util/dist/wasm-util.esm.js')
+    const { WASI } = await import('../../../node_modules/@tybys/wasm-util/dist/wasm-util.js')
     const { createAddonModule, loadAddon } = await import('../../core/dist/emnapi-core.full.js')
     const { getDefaultContext } = await import('../../runtime/dist/emnapi.js')
     const wasi = new WASI()
