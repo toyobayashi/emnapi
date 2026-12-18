@@ -56,12 +56,6 @@ export declare interface AddonModule {
   PThread: ThreadManager
 }
 
-/**
- * @public
- * @deprecated Use AddonModule instead. This alias will be removed in 2.0.0-rc.
- */
-export declare interface NapiModule extends AddonModule {}
-
 /** @public */
 export declare interface NodeBinding {
   node: {
@@ -120,11 +114,3 @@ export declare type CreateOptions = BaseCreateOptions & ({
 export declare function createAddonModule (
   options: CreateOptions
 ): AddonModule
-
-/**
- * @public
- * @deprecated Use createAddonModule instead. This API will be removed in 2.0.0-rc.
- */
-export declare function createNapiModule (
-  options: CreateOptions
-): NapiModule

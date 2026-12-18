@@ -176,7 +176,6 @@ export function createAddonModule (options) {
   return addonModule;
 }
 
-export const createNapiModule = createAddonModule;
 `
         }
       }
