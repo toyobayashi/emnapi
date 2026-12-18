@@ -153,16 +153,32 @@ export function _v8_array_buffer_from_data (data: Ptr, length: size_t, owner: Pt
     emnapiCtx.isolate.throwException(new Error('Backing store ownership requires finalizer support'))
     return 0
   }
-  const buffer = new ArrayBuffer(length)
-  if (length) {
-    const offset = data as number
-    new Uint8Array(buffer).set(emnapiExternalMemory.getHEAPU8().subarray(offset, offset + (length as number)))
-    emnapiExternalMemory.registerBackingStore(buffer, offset, length as number)
+  try {
+    const buffer = new ArrayBuffer(length)
+    if (length) {
+      const offset = data as number
+      new Uint8Array(buffer).set(emnapiExternalMemory.getHEAPU8().subarray(offset, offset + (length as number)))
+      emnapiExternalMemory.registerBackingStore(buffer, offset, length as number)
+    }
+    const call = makeDynCall('vp', 'release')
+    const address = emnapiCtx.napiValueFromJsValue(buffer)
+    const ref = emnapiCtx.isolate.createReference(buffer)
+    try {
+      ref.setWeak(owner, value => {
+        try {
+          if (!emnapiCtx.isAborted()) call(value)
+        } finally {
+          ref.dispose()
+        }
+      })
+    } catch (err) {
+      ref.dispose()
+      throw err
+    }
+    // The finalizer owns the native reference only after setWeak succeeds.
+    return address
+  } catch (err) {
+    emnapiCtx.isolate.throwException(err)
+    return 0
   }
-  const call = makeDynCall('vp', 'release')
-  const ref = emnapiCtx.isolate.createReference(buffer)
-  ref.setWeak(owner, value => {
-    if (!emnapiCtx.isAborted()) call(value)
-  })
-  return emnapiCtx.napiValueFromJsValue(buffer)
 }
