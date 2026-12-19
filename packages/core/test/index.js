@@ -5,7 +5,6 @@ import vm from 'node:vm'
 import { markAsUntransferable } from 'node:worker_threads'
 import { createContext, getDefaultContext } from '@emnapi/runtime'
 import * as emnapiCore from '@emnapi/core'
-import { instantiateNapiModuleSync } from '@emnapi/core'
 import { v8 as v8Plugin, asyncWork as asyncWorkPlugin, tsfn as tsfnPlugin } from '@emnapi/core/plugins'
 
 // The smallest module that Node-API init accepts:
@@ -37,19 +36,16 @@ const wasm = new Uint8Array([
   0x41, 0x00, 0x0b
 ])
 
-// The addon-neutral API is available while the old N-API names stay usable
-// through the 2.0.0 beta releases.
+// The addon API is exported and the legacy names are absent.
+for (const name of ['createNapiModule', 'loadNapiModule', 'loadNapiModuleSync', 'instantiateNapiModule', 'instantiateNapiModuleSync']) {
+  assert.strictEqual(name in emnapiCore, false, `${name} must not be exported`)
+}
 for (const name of [
   'createAddonModule',
   'loadAddon',
   'loadAddonSync',
   'instantiateAddon',
-  'instantiateAddonSync',
-  'createNapiModule',
-  'loadNapiModule',
-  'loadNapiModuleSync',
-  'instantiateNapiModule',
-  'instantiateNapiModuleSync'
+  'instantiateAddonSync'
 ]) {
   assert.strictEqual(typeof emnapiCore[name], 'function', `${name} must be exported`)
 }
@@ -83,40 +79,11 @@ for (const name of [
 }
 
 {
-  const napiModule = emnapiCore.createNapiModule({ context: getDefaultContext() })
-  const source = emnapiCore.loadNapiModuleSync(napiModule, wasm)
-  assert.ok(source.instance instanceof WebAssembly.Instance)
-  assert.strictEqual(napiModule.loaded, true)
-}
-
-{
-  const napiModule = emnapiCore.createNapiModule({ context: getDefaultContext() })
-  const source = await emnapiCore.loadNapiModule(napiModule, wasm)
-  assert.ok(source.instance instanceof WebAssembly.Instance)
-  assert.strictEqual(napiModule.loaded, true)
-}
-
-{
-  const source = await emnapiCore.instantiateNapiModule(wasm, { context: getDefaultContext() })
-  assert.ok(source.instance instanceof WebAssembly.Instance)
-  assert.ok(source.napiModule)
-  assert.strictEqual('addonModule' in source, false)
-}
-
-{
   const addonModule = emnapiCore.createAddonModule({ context: getDefaultContext() })
   const handler = new emnapiCore.MessageHandler({ postMessage () {}, onLoad: () => ({ addonModule }) })
   handler.instantiate({})
   assert.strictEqual(handler.addonModule, addonModule)
-  assert.strictEqual(handler.napiModule, addonModule)
-}
-
-{
-  const napiModule = emnapiCore.createNapiModule({ context: getDefaultContext() })
-  const handler = new emnapiCore.MessageHandler({ postMessage () {}, onLoad: () => ({ napiModule }) })
-  handler.instantiate({})
-  assert.strictEqual(handler.addonModule, napiModule)
-  assert.strictEqual(handler.napiModule, napiModule)
+  assert.strictEqual('napiModule' in handler, false)
 }
 
 class FakeWorker extends EventEmitter {
@@ -143,7 +110,7 @@ class FakeWorker extends EventEmitter {
 // loading every pool worker in the background. It used to throw
 // 'Synchronous loading is not supported with worker pool'.
 const created = []
-const { instance, napiModule } = instantiateNapiModuleSync(wasm, {
+const { instance, addonModule } = emnapiCore.instantiateAddonSync(wasm, {
   context: getDefaultContext(),
   reuseWorker: { size: 3 },
   onCreateWorker () {
@@ -154,14 +121,14 @@ const { instance, napiModule } = instantiateNapiModuleSync(wasm, {
 })
 
 assert.ok(instance instanceof WebAssembly.Instance)
-assert.strictEqual(napiModule.loaded, true)
+assert.strictEqual(addonModule.loaded, true)
 assert.strictEqual(created.length, 3)
 for (const worker of created) {
   assert.deepStrictEqual(worker.posts, ['load'])
   assert.strictEqual(worker.terminated, false)
   assert.ok(worker.whenLoaded instanceof Promise)
 }
-assert.deepStrictEqual(napiModule.PThread.unusedWorkers, created)
+assert.deepStrictEqual(addonModule.PThread.unusedWorkers, created)
 
 // A spawn on a pool worker that is still loading reports success right away.
 // If that load fails later, the thread is cleaned up and the error is
@@ -176,7 +143,7 @@ assert.deepStrictEqual(napiModule.PThread.unusedWorkers, created)
     const errors = []
     const memory = new WebAssembly.Memory({ initial: 1, maximum: 1, shared: true })
     let imports
-    const { napiModule } = instantiateNapiModuleSync(wasm, {
+    const { addonModule } = emnapiCore.instantiateAddonSync(wasm, {
       context: getDefaultContext(),
       reuseWorker: { size: 1 },
       wasi: { wasiImport: {}, getImportObject: () => ({}), initialize () {}, start () { return 0 } },
@@ -209,7 +176,7 @@ assert.deepStrictEqual(napiModule.PThread.unusedWorkers, created)
 
     assert.deepStrictEqual(unhandled, [])
     assert.strictEqual(worker.terminated, true)
-    assert.deepStrictEqual(Object.keys(napiModule.PThread.pthreads), [])
+    assert.deepStrictEqual(Object.keys(addonModule.PThread.pthreads), [])
     assert.strictEqual(errors.filter(text => text.includes('load failed after spawn')).length, 1)
   } finally {
     process.off('unhandledRejection', onUnhandled)

@@ -579,8 +579,6 @@ const binding = addonModule.exports
 ```
 
 The V8 plugin is the only plugin required for the V8 shim.
-The N-API-named APIs are deprecated for the 2.0.0 beta and will be removed
-in 2.0.0-rc. The legacy `napiModule` result property follows the same schedule.
 
 ### Using Rust
 

@@ -1,13 +1,9 @@
-export { createAddonModule, createNapiModule } from './emnapi/index'
+export { createAddonModule } from './emnapi/index'
 export {
   loadAddon,
   loadAddonSync,
   instantiateAddon,
-  instantiateAddonSync,
-  loadNapiModule,
-  loadNapiModuleSync,
-  instantiateNapiModule,
-  instantiateNapiModuleSync
+  instantiateAddonSync
 } from './load'
 
 export { MessageHandler } from './worker'
@@ -19,7 +15,6 @@ export type {
   PointerInfo,
   InitOptions,
   AddonModule,
-  NapiModule,
   NodeBinding,
   CreateWorkerInfo,
   BaseCreateOptions,
@@ -33,8 +28,7 @@ export type {
   LoadOptions,
   InstantiateOptions,
   LoadedSource,
-  InstantiatedAddonSource,
-  InstantiatedSource
+  InstantiatedAddonSource
 } from './load'
 
 export type {

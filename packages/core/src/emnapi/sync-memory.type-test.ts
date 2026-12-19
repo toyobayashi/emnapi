@@ -1,17 +1,17 @@
-// Compile-time assertions for the NapiModule['emnapi'].syncMemory return type
+// Compile-time assertions for the AddonModule['emnapi'].syncMemory return type
 // (F12). Under the repo's ES2021 lib a typed array structurally satisfies
 // ArrayBuffer, so a buffer-first conditional would hand a subclass input back
 // as its subclass type while the runtime returns a base-class view after a
 // growth. The signature therefore tests ArrayBufferView FIRST. This file emits
 // no runtime code; a reverted conditional makes it fail to typecheck.
-import type { NapiModule } from './index'
+import type { AddonModule } from './index'
 
-type SyncMemory = NapiModule['emnapi']['syncMemory']
+type SyncMemory = AddonModule['emnapi']['syncMemory']
 
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false
 type Expect<T extends true> = T
 
-// the actual public syncMemory, resolved through NapiModule
+// the actual public syncMemory, resolved through AddonModule
 declare const syncMemory: SyncMemory
 
 class MyU8 extends Uint8Array { extra (): number { return 1 } }

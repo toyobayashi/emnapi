@@ -1,7 +1,7 @@
 import { type WASIInstance, WASIThreads } from '@emnapi/wasi-threads'
 import { type InputType, load, loadSync } from './util'
 import { createAddonModule } from './emnapi/index'
-import type { AddonModule, CreateOptions, NapiModule } from './emnapi/index'
+import type { AddonModule, CreateOptions } from './emnapi/index'
 
 /** @public */
 export interface LoadedSource extends WebAssembly.WebAssemblyInstantiatedSource {
@@ -11,15 +11,6 @@ export interface LoadedSource extends WebAssembly.WebAssemblyInstantiatedSource 
 /** @public */
 export interface InstantiatedAddonSource extends LoadedSource {
   addonModule: AddonModule
-}
-
-/**
- * @public
- * @deprecated Use InstantiatedAddonSource instead. This type will be removed in 2.0.0-rc.
- */
-export interface InstantiatedSource extends LoadedSource {
-  /** @deprecated Use addonModule from instantiateAddon or instantiateAddonSync. */
-  napiModule: NapiModule
 }
 
 /** @public */
@@ -38,17 +29,15 @@ function loadAddonModuleImpl<T> (
   loadFn: (wasmInput: InputType | Promise<InputType>, importObject: WebAssembly.Imports, callback: LoadCallback<WebAssembly.WebAssemblyInstantiatedSource, T>) => Promise<T>,
   userAddonModule: AddonModule | undefined,
   wasmInput: InputType | Promise<InputType>,
-  options?: LoadOptions | InstantiateOptions,
-  useLegacyPropertyName?: boolean
-): Promise<InstantiatedAddonSource | InstantiatedSource>
+  options?: LoadOptions | InstantiateOptions
+): Promise<InstantiatedAddonSource>
 function loadAddonModuleImpl<T> (
   loadFn: (wasmInput: InputType, importObject: WebAssembly.Imports, callback: LoadCallback<WebAssembly.WebAssemblyInstantiatedSource, T>) => T,
   userAddonModule: AddonModule | undefined,
   wasmInput: InputType,
-  options?: LoadOptions | InstantiateOptions,
-  useLegacyPropertyName?: boolean
-): InstantiatedAddonSource | InstantiatedSource
-function loadAddonModuleImpl (loadFn: Function, userAddonModule: AddonModule | undefined, wasmInput: InputType | Promise<InputType>, options?: any, useLegacyPropertyName = false): any {
+  options?: LoadOptions | InstantiateOptions
+): InstantiatedAddonSource
+function loadAddonModuleImpl (loadFn: Function, userAddonModule: AddonModule | undefined, wasmInput: InputType | Promise<InputType>, options?: any): any {
   options = options ?? {} as InstantiateOptions
 
   const getMemory = options!.getMemory
@@ -68,7 +57,7 @@ function loadAddonModuleImpl (loadFn: Function, userAddonModule: AddonModule | u
   const isLoad = typeof userAddonModule === 'object' && userAddonModule !== null
   if (isLoad) {
     if (userAddonModule.loaded) {
-      throw new Error(`${useLegacyPropertyName ? 'napiModule' : 'addonModule'} has already loaded`)
+      throw new Error('addonModule has already loaded')
     }
     addonModule = userAddonModule
   } else {
@@ -152,7 +141,7 @@ function loadAddonModuleImpl (loadFn: Function, userAddonModule: AddonModule | u
       addonModule.PThread.setup(module, memory)
     }
 
-    const emnapiInit = (): LoadedSource | InstantiatedAddonSource | InstantiatedSource => {
+    const emnapiInit = (): LoadedSource | InstantiatedAddonSource => {
       if (beforeInit) {
         beforeInit({
           instance: originalInstance,
@@ -166,17 +155,13 @@ function loadAddonModuleImpl (loadFn: Function, userAddonModule: AddonModule | u
         table
       })
 
-      const ret: LoadedSource | InstantiatedAddonSource | InstantiatedSource = {
+      const ret: LoadedSource | InstantiatedAddonSource = {
         instance: originalInstance,
         module,
         usedInstance: instance
       }
       if (!isLoad) {
-        if (useLegacyPropertyName) {
-          (ret as InstantiatedSource).napiModule = addonModule
-        } else {
-          (ret as InstantiatedAddonSource).addonModule = addonModule
-        }
+        (ret as InstantiatedAddonSource).addonModule = addonModule
       }
       return ret
     }
@@ -258,37 +243,6 @@ export function loadAddonSync (
   return loadAddonModuleImpl(loadSyncCallback, addonModule, wasmInput, options)
 }
 
-/**
- * @public
- * @deprecated Use loadAddon instead. This API will be removed in 2.0.0-rc.
- */
-export function loadNapiModule (
-  napiModule: NapiModule,
-  /** Only support `BufferSource` or `WebAssembly.Module` on Node.js */
-  wasmInput: InputType | Promise<InputType>,
-  options?: LoadOptions
-): Promise<LoadedSource> {
-  if (typeof napiModule !== 'object' || napiModule === null) {
-    throw new TypeError('Invalid napiModule')
-  }
-  return loadAddonModuleImpl(loadCallback, napiModule, wasmInput, options, true)
-}
-
-/**
- * @public
- * @deprecated Use loadAddonSync instead. This API will be removed in 2.0.0-rc.
- */
-export function loadNapiModuleSync (
-  napiModule: NapiModule,
-  wasmInput: BufferSource | WebAssembly.Module,
-  options?: LoadOptions
-): LoadedSource {
-  if (typeof napiModule !== 'object' || napiModule === null) {
-    throw new TypeError('Invalid napiModule')
-  }
-  return loadAddonModuleImpl(loadSyncCallback, napiModule, wasmInput, options, true)
-}
-
 /** @public */
 export function instantiateAddon (
   /** Only support `BufferSource` or `WebAssembly.Module` on Node.js */
@@ -304,27 +258,4 @@ export function instantiateAddonSync (
   options: InstantiateOptions
 ): InstantiatedAddonSource {
   return loadAddonModuleImpl(loadSyncCallback, undefined, wasmInput, options) as InstantiatedAddonSource
-}
-
-/**
- * @public
- * @deprecated Use instantiateAddon instead. This API will be removed in 2.0.0-rc.
- */
-export function instantiateNapiModule (
-  /** Only support `BufferSource` or `WebAssembly.Module` on Node.js */
-  wasmInput: InputType | Promise<InputType>,
-  options: InstantiateOptions
-): Promise<InstantiatedSource> {
-  return loadAddonModuleImpl(loadCallback, undefined, wasmInput, options, true) as Promise<InstantiatedSource>
-}
-
-/**
- * @public
- * @deprecated Use instantiateAddonSync instead. This API will be removed in 2.0.0-rc.
- */
-export function instantiateNapiModuleSync (
-  wasmInput: BufferSource | WebAssembly.Module,
-  options: InstantiateOptions
-): InstantiatedSource {
-  return loadAddonModuleImpl(loadSyncCallback, undefined, wasmInput, options, true) as InstantiatedSource
 }

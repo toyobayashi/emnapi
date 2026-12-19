@@ -5,21 +5,19 @@ import {
   type WorkerMessageEvent,
   type WorkerMessageType
 } from '@emnapi/wasi-threads'
-import type { AddonModule, NapiModule } from './emnapi/index'
-import type { InstantiatedAddonSource, InstantiatedSource } from './load'
+import type { AddonModule } from './emnapi/index'
+import type { InstantiatedAddonSource } from './load'
 
 export type { ThreadMessageHandlerOptions, LoadPayload }
 
 /** @public */
 export interface MessageHandlerOptions extends ThreadMessageHandlerOptions {
-  onLoad: (data: LoadPayload) => InstantiatedAddonSource | InstantiatedSource | PromiseLike<InstantiatedAddonSource | InstantiatedSource>
+  onLoad: (data: LoadPayload) => InstantiatedAddonSource | PromiseLike<InstantiatedAddonSource>
 }
 
 /** @public */
 export class MessageHandler extends ThreadMessageHandler {
   public addonModule: AddonModule | undefined
-  /** @deprecated Use addonModule instead. This property will be removed in 2.0.0-rc. */
-  public napiModule: NapiModule | undefined
 
   public constructor (options: MessageHandlerOptions) {
     if (typeof options.onLoad !== 'function') {
@@ -37,7 +35,6 @@ export class MessageHandler extends ThreadMessageHandler {
       }
     })
     this.addonModule = undefined
-    this.napiModule = undefined
   }
 
   protected override beforeReportError (_error: Error, _type: WorkerMessageType | 'async-worker-init'): void {
@@ -49,23 +46,21 @@ export class MessageHandler extends ThreadMessageHandler {
     } */
   }
 
-  public override instantiate (data: LoadPayload): InstantiatedAddonSource | InstantiatedSource | PromiseLike<InstantiatedAddonSource | InstantiatedSource> {
-    const source = this.onLoad!(data) as InstantiatedAddonSource | InstantiatedSource | PromiseLike<InstantiatedAddonSource | InstantiatedSource>
-    const then = (source as PromiseLike<InstantiatedAddonSource | InstantiatedSource>).then
+  public override instantiate (data: LoadPayload): InstantiatedAddonSource | PromiseLike<InstantiatedAddonSource> {
+    const source = this.onLoad!(data) as InstantiatedAddonSource | PromiseLike<InstantiatedAddonSource>
+    const then = (source as PromiseLike<InstantiatedAddonSource>).then
     if (typeof then === 'function') {
-      return (source as PromiseLike<InstantiatedAddonSource | InstantiatedSource>).then((result) => {
+      return (source as PromiseLike<InstantiatedAddonSource>).then((result) => {
         this.setAddonModule(result)
         return result
       })
     }
-    this.setAddonModule(source as InstantiatedAddonSource | InstantiatedSource)
+    this.setAddonModule(source as InstantiatedAddonSource)
     return source
   }
 
-  private setAddonModule (source: InstantiatedAddonSource | InstantiatedSource): void {
-    const addonModule = 'addonModule' in source ? source.addonModule : source.napiModule
-    this.addonModule = addonModule
-    this.napiModule = addonModule
+  private setAddonModule (source: InstantiatedAddonSource): void {
+    this.addonModule = source.addonModule
   }
 
   public override handle (e: WorkerMessageEvent): void {
