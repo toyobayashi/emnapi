@@ -45,7 +45,7 @@
     "glob": "^10.4.5",
     "neostandard": "^0.12.1",
     "rollup": "^4.31.0",
-    "typescript": "7.1.1-rc"
+    "typescript": "7.1.2"
   },
   "workspaces": [
     "packages/shared",
