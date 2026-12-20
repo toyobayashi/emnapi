@@ -155,7 +155,7 @@ export var emnapiString = {
         len++
       } else if (c <= 0x7FF) {
         len += 2
-      } else if (c >= 0xD800 && c <= 0xDFFF) {
+      } else if (c >= 0xD800 && c <= 0xDBFF && (str.charCodeAt(i + 1) & 0xFC00) === 0xDC00) {
         len += 4; ++i
       } else {
         len += 3
@@ -213,8 +213,14 @@ export var emnapiString = {
     for (var i = 0; i < str.length; ++i) {
       var u = str.charCodeAt(i)
       if (u >= 0xD800 && u <= 0xDFFF) {
-        var u1 = str.charCodeAt(++i)
-        u = 0x10000 + ((u & 0x3FF) << 10) | (u1 & 0x3FF)
+        var u1 = str.charCodeAt(i + 1)
+        if (u <= 0xDBFF && (u1 & 0xFC00) === 0xDC00) {
+          u = 0x10000 + ((u & 0x3FF) << 10) | (u1 & 0x3FF)
+          ++i
+        } else {
+          // Node.js writes a lone surrogate as U+FFFD.
+          u = 0xFFFD
+        }
       }
       if (u <= 0x7F) {
         if (outIdx >= endIdx) break

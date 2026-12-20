@@ -1057,6 +1057,28 @@ assert.deepStrictEqual(addonModule.PThread.unusedWorkers, created)
   }
 }
 
+// napi_get_value_string_utf8 writes a lone surrogate as U+FFFD, as Node.js
+// does, without eating the next character.
+{
+  const context = createContext({ autoDestroy: false })
+  const { instance, addonModule } = emnapiCore.instantiateAddonSync(wasm, { context })
+  const env = 64 + 8
+  const envObj = context.getEnv(1)
+  const scope = context.openScope(envObj)
+  const dv = new DataView(instance.exports.memory.buffer)
+  const u8 = new Uint8Array(instance.exports.memory.buffer)
+  for (const str of ['a\ud83d:b', '\ude00a', 'a\ud83d', '😀']) {
+    const value = context.napiValueFromJsValue(str)
+    const expected = Buffer.from(str)
+    assert.strictEqual(addonModule.imports.napi.napi_get_value_string_utf8(env, value, 0, 0, 512), 0)
+    assert.strictEqual(dv.getUint32(512, true), expected.length, JSON.stringify(str))
+    assert.strictEqual(addonModule.imports.napi.napi_get_value_string_utf8(env, value, 1024, 64, 512), 0)
+    assert.deepStrictEqual(Buffer.from(u8.slice(1024, 1024 + dv.getUint32(512, true))), expected, JSON.stringify(str))
+  }
+  context.closeScope(envObj, scope)
+  context.destroy()
+}
+
 // E6: Crash-latch Wasm re-entry gates and main-thread TSFN / pending-task drain
 {
   function setupInstrumentedAddon ({
