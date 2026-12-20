@@ -22,7 +22,6 @@ export interface IReferenceBinding {
 
 export interface EnvNativeBridge {
   address: number | (() => number)
-  deleteEnv: (ptr: number) => void
   setLastError: (env: napi_env, error_code: napi_status, engine_error_code: uint32_t, engine_reserved: number) => void
   makeDynCall_vppp: (cb: Ptr) => (a: Ptr, b: Ptr, c: Ptr) => void
   makeDynCall_vp: (cb: Ptr) => (a: Ptr) => void
@@ -175,9 +174,8 @@ export abstract class Env extends Disposable {
 
     this.lastException.reset()
     this.store.dealloc(this.id)
-
-    if (this.ctx.isAborted()) return
-    this.bridge.deleteEnv(this.address)
+    // The native env is not freed: the module's functions can still be called
+    // after `Context.destroy()`, and each call writes its last error there.
   }
 
   public dispose (): void {

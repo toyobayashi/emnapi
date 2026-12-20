@@ -82,7 +82,6 @@ import { createContext, Finalizer, getDylinkMetadata, NAPI_VERSION_EXPERIMENTAL 
   assert.strictEqual(process.listenerCount('beforeExit'), before + 1)
   const env = context.createEnv('cleanup-retry', 8, {
     address: 1,
-    deleteEnv () {},
     setLastError () {},
     makeDynCall_vppp () { return () => {} },
     makeDynCall_vp () { return () => {} },
@@ -175,12 +174,10 @@ import { createContext, Finalizer, getDylinkMetadata, NAPI_VERSION_EXPERIMENTAL 
   assert.strictEqual(context.canCallIntoJs(), true)
   assert.strictEqual(context.hasPendingWork(), false)
 
-  let deleteEnvCalls = 0
   let dynCallVpCalls = 0
   let dynCallVpppCalls = 0
   const env = context.createEnv('abort-test', 8, {
     address: 1,
-    deleteEnv () { deleteEnvCalls++ },
     setLastError () {},
     makeDynCall_vppp () { return () => { dynCallVpppCalls++ } },
     makeDynCall_vp () { return () => { dynCallVpCalls++ } },
@@ -209,7 +206,6 @@ import { createContext, Finalizer, getDylinkMetadata, NAPI_VERSION_EXPERIMENTAL 
   assert.strictEqual(unrefCalls, 1)
   assert.strictEqual(closeCalls, 1)
   assert.strictEqual(cleanupHookCalls, 0)
-  assert.strictEqual(deleteEnvCalls, 0)
   assert.strictEqual(dynCallVpCalls, 0)
 
   // Latched: cannot be re-enabled, repeated abort is idempotent, and cleanup /
@@ -240,7 +236,6 @@ import { createContext, Finalizer, getDylinkMetadata, NAPI_VERSION_EXPERIMENTAL 
   assert.strictEqual(microtaskCalls, 0)
   assert.strictEqual(registeredTaskCalls, 0)
   assert.strictEqual(cleanupHookCalls, 0)
-  assert.strictEqual(deleteEnvCalls, 0)
   assert.strictEqual(dynCallVpCalls, 0)
   assert.strictEqual(dynCallVpppCalls, 0)
 }
@@ -251,7 +246,6 @@ import { createContext, Finalizer, getDylinkMetadata, NAPI_VERSION_EXPERIMENTAL 
   // does not double-unref or double-run.
   const queuedImmediates = []
   const finalized = []
-  let deleteEnvCalls = 0
   const context = createContext({
     autoDestroy: false,
     features: {
@@ -261,7 +255,6 @@ import { createContext, Finalizer, getDylinkMetadata, NAPI_VERSION_EXPERIMENTAL 
   })
   const env = context.createEnv('finalizer-flush', 8, {
     address: 1,
-    deleteEnv () { deleteEnvCalls++ },
     setLastError () {},
     makeDynCall_vppp () { return (_e, data) => { finalized.push(data) } },
     makeDynCall_vp () { return () => {} },
@@ -273,23 +266,20 @@ import { createContext, Finalizer, getDylinkMetadata, NAPI_VERSION_EXPERIMENTAL 
   context.flush()
   assert.deepStrictEqual(finalized, [101])
   assert.strictEqual(env.refs, 1)
-  assert.strictEqual(deleteEnvCalls, 0)
   assert.strictEqual(context.hasPendingWork(), false)
   assert.strictEqual(queuedImmediates.length, 1)
   // Stalled setImmediate fires later: must be a no-op (no double unref!)
   queuedImmediates[0]()
   assert.strictEqual(env.refs, 1)
-  assert.strictEqual(deleteEnvCalls, 0)
   context.destroy()
-  assert.strictEqual(deleteEnvCalls, 1)
+  assert.strictEqual(env.refs, 0)
 }
 
 {
   // Abort before scheduled finalizer drain runs: drain must return BEFORE unref()
-  // so deleteEnv() and finalizer callbacks never enter Wasm.
+  // and finalizer callbacks never enter Wasm.
   const queuedImmediates = []
   let finalizerCalls = 0
-  let deleteEnvCalls = 0
   const context = createContext({
     autoDestroy: false,
     features: {
@@ -299,7 +289,6 @@ import { createContext, Finalizer, getDylinkMetadata, NAPI_VERSION_EXPERIMENTAL 
   })
   const env = context.createEnv('finalizer-abort', 8, {
     address: 1,
-    deleteEnv () { deleteEnvCalls++ },
     setLastError () {},
     makeDynCall_vppp () { return () => { finalizerCalls++ } },
     makeDynCall_vp () { return () => {} },
@@ -309,11 +298,11 @@ import { createContext, Finalizer, getDylinkMetadata, NAPI_VERSION_EXPERIMENTAL 
   env.invokeFinalizerFromGC(f1)
   assert.strictEqual(env.refs, 2)
   // Simulate initial env ref already dropped so an unguarded unref() in drain
-  // would hit refs === 0 and call bridge.deleteEnv().
+  // would hit refs === 0 and dispose the env.
   env.refs = 1
   context.abort()
   for (const fn of queuedImmediates) fn()
-  assert.strictEqual(deleteEnvCalls, 0)
+  assert.strictEqual(env.refs, 1)
   assert.strictEqual(finalizerCalls, 0)
 
   // Post-abort invokeFinalizerFromGC (standard + experimental), enqueueFinalizer,
@@ -334,7 +323,7 @@ import { createContext, Finalizer, getDylinkMetadata, NAPI_VERSION_EXPERIMENTAL 
   rawFin.callFinalizer()
   movedFin.callFinalizer()
   assert.strictEqual(finalizerCalls, 0)
-  assert.strictEqual(deleteEnvCalls, 0)
+  assert.strictEqual(env.refs, 1)
 }
 
 {
@@ -346,7 +335,6 @@ import { createContext, Finalizer, getDylinkMetadata, NAPI_VERSION_EXPERIMENTAL 
   })
   const env = context.createEnv('drain-mid-abort', 8, {
     address: 1,
-    deleteEnv () {},
     setLastError () {},
     makeDynCall_vppp () {
       return (_e, data) => {
@@ -494,17 +482,15 @@ import { createContext, Finalizer, getDylinkMetadata, NAPI_VERSION_EXPERIMENTAL 
 }
 
 // 11. Abort mid-teardown (inside a cleanup hook or inside an env teardown finalizer)
-// must stop subsequent native cleanup hooks and bridge.deleteEnv().
+// must stop subsequent native cleanup hooks and finalizers.
 {
   let nativeHookCalls = 0
-  let deleteEnvCalls = 0
   const context = createContext({
     autoDestroy: false,
     features: { MessageChannel: undefined }
   })
   const env = context.createEnv('teardown-hook-abort', 8, {
     address: 1,
-    deleteEnv () { deleteEnvCalls++ },
     setLastError () {},
     makeDynCall_vppp () { return () => {} },
     makeDynCall_vp () { return () => { nativeHookCalls++ } },
@@ -516,19 +502,16 @@ import { createContext, Finalizer, getDylinkMetadata, NAPI_VERSION_EXPERIMENTAL 
   context.addCleanupHook(env, () => { context.abort() }, 20)
   context.destroy()
   assert.strictEqual(nativeHookCalls, 0)
-  assert.strictEqual(deleteEnvCalls, 0)
 }
 
 {
   const ranFinalizers = []
-  let deleteEnvCalls = 0
   const context = createContext({
     autoDestroy: false,
     features: { MessageChannel: undefined }
   })
   const env = context.createEnv('teardown-finalizer-abort', 8, {
     address: 1,
-    deleteEnv () { deleteEnvCalls++ },
     setLastError () {},
     makeDynCall_vppp () {
       return (_env, data) => {
@@ -544,7 +527,6 @@ import { createContext, Finalizer, getDylinkMetadata, NAPI_VERSION_EXPERIMENTAL 
   context.createTrackedFinalizer(env, 1, 1, 0)
   context.destroy()
   assert.deepStrictEqual(ranFinalizers, [1])
-  assert.strictEqual(deleteEnvCalls, 0)
 }
 
 // 12. Queued JS functions created via Context.createFunction must refuse Wasm
@@ -558,7 +540,6 @@ import { createContext, Finalizer, getDylinkMetadata, NAPI_VERSION_EXPERIMENTAL 
   })
   const env = context.createEnv('queued-fn-abort', 8, {
     address: 1,
-    deleteEnv () {},
     setLastError () { setLastErrorCalls++ },
     makeDynCall_vppp () { return () => {} },
     makeDynCall_vp () { return () => {} },

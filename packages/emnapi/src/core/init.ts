@@ -55,7 +55,6 @@ export var wasmTable: WebAssembly.Table
 export var _malloc: (size: number | bigint) => void_p
 export var _free: (ptr: void_p) => void
 export var _emnapi_create_env: () => void_p
-export var _emnapi_delete_env: (ptr: void_p) => void
 
 export function abort (msg?: string): never {
   if (typeof WebAssembly.RuntimeError === 'function') {
@@ -130,7 +129,6 @@ export var addonModule: IAddonModule = {
     _malloc = exports.malloc as (size: number | bigint) => void_p
     _free = exports.free as (ptr: void_p) => void
     _emnapi_create_env = exports.emnapi_create_env as () => void_p
-    _emnapi_delete_env = exports.emnapi_delete_env as (ptr: void_p) => void
 
     if (!addonModule.childThread) {
       // main thread only
@@ -202,9 +200,6 @@ export var addonModule: IAddonModule = {
               }
               address += 8
               return address
-            },
-            deleteEnv: (ptr) => {
-              _emnapi_delete_env((to64('ptr') as number) - (to64('8') as number))
             },
             setLastError,
             makeDynCall_vppp: (cb: Ptr) => makeDynCall('vppp', 'cb'),

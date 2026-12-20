@@ -40,7 +40,6 @@ assert.deepStrictEqual(nsOfCjsKeys, esmKeys, 'import() of index.cjs named export
 const context = esm.createContext()
 const bridge = {
   address: 1,
-  deleteEnv () {},
   setLastError () {},
   makeDynCall_vppp () { return () => {} },
   makeDynCall_vp () { return () => {} },

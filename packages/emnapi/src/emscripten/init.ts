@@ -1,6 +1,6 @@
 /* eslint-disable @stylistic/indent */
 import { POINTER_SIZE, from64, makeDynCall, makeSetValue, to64 } from 'emscripten:parse-tools'
-import { abort, Module, _emnapi_create_env, _emnapi_delete_env } from 'emscripten:runtime'
+import { abort, Module, _emnapi_create_env } from 'emscripten:runtime'
 
 // declare const global: typeof globalThis
 // declare const require: any
@@ -68,7 +68,6 @@ const emnapiModule: {
 
 /**
  * @__deps emnapi_create_env
- * @__deps emnapi_delete_env
  */
 export function emnapiInit (options: InitOptions): any {
   if (emnapiModule.loaded) return emnapiModule.exports
@@ -167,9 +166,6 @@ NODE_MODULE_VERSION ${NODE_MODULE_VERSION}.`)
           }
           address += 8
           return address
-        },
-        deleteEnv: (ptr) => {
-          _emnapi_delete_env((to64('ptr') as number) - (to64('8') as number))
         },
         setLastError (env, error_code, engine_error_code, engine_reserved) {
           from64('env')

@@ -11,7 +11,6 @@ function createEnvironment (setImmediateImpl) {
   const finalized = []
   const env = context.createEnv('finalizer-scheduler', 8, {
     address: 1,
-    deleteEnv () {},
     setLastError () {},
     makeDynCall_vppp () { return (_env, data) => { finalized.push(data) } },
     makeDynCall_vp () { return () => {} },

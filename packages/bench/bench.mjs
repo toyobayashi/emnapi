@@ -276,7 +276,6 @@ function createRuntimeAccessorBenchmark (runtime) {
   const templateFunction = functionTemplate.getFunction()
   const bridge = {
     address: 1,
-    deleteEnv () {},
     setLastError () {},
     makeDynCall_vppp () { return () => {} },
     makeDynCall_vp () { return () => {} },

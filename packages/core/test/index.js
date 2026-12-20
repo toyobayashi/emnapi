@@ -1756,4 +1756,31 @@ assert.deepStrictEqual(addonModule.PThread.unusedWorkers, created)
     await assert.rejects(queuedExportCall, /Context has been aborted/)
     assert.strictEqual(wasmFnCalls, 0)
   }
+
+  // 8. Addon functions still run after destroy() (from an `exit` listener, or
+  //    kept by the host), and each call writes the last error into the env.
+  //    So destroy() must not free the env.
+  {
+    let wasmFnCalls = 0
+    const addon = setupInstrumentedAddon({
+      tableCallbacks: {
+        1: () => {
+          wasmFnCalls++
+          return 0
+        }
+      }
+    })
+    const { context, addonModule, memory, env } = addon
+    const envObj = context.getEnv(1)
+    const scope = context.openScope(envObj)
+    const dv = new DataView(memory.buffer)
+    assert.strictEqual(addonModule.imports.napi.napi_create_function(env, 0, 0, 1, 0, 512), 0)
+    const exportedFn = context.jsValueFromNapiValue(dv.getUint32(512, true))
+    context.closeScope(envObj, scope)
+
+    context.destroy()
+    exportedFn()
+    assert.strictEqual(wasmFnCalls, 1)
+    assert.strictEqual(addon.deleteEnvCalls, 0)
+  }
 }
