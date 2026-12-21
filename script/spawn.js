@@ -55,5 +55,8 @@ export function spawnSync (command, args, cwdPath) {
       result.status
     )
   }
+  if (result.error) {
+    throw result.error
+  }
   return result
 }

@@ -4,13 +4,26 @@ import { pipeline } from 'stream/promises'
 import { spawn } from 'child_process'
 import { spawnSync } from './spawn.js'
 import envPaths from 'env-paths'
+import { which } from './which.js'
 
 const cacheDir = envPaths('node-gyp', { suffix: '' }).cache
 const targetVersion = '24.18.1'
 const versionDir = path.join(cacheDir, targetVersion)
 
+let npx, patchExe, diffExe
+if (process.platform === 'win32') {
+  const gitExe = which('git.exe')
+  npx = 'npx.cmd'
+  patchExe = path.join(gitExe, '../../usr/bin/patch.exe')
+  diffExe = path.join(gitExe, '../../usr/bin/diff.exe')
+} else {
+  npx = 'npx'
+  patchExe = 'patch'
+  diffExe = 'diff'
+}
+
 if (!fs.existsSync(versionDir)) {
-  spawnSync('npx', ['node-gyp', 'install', '--target', targetVersion, '--arch', 'x64'])
+  spawnSync(npx, ['node-gyp', 'install', '--target', targetVersion, '--arch', 'x64'])
 }
 
 const includeDir = path.join(cacheDir, targetVersion, 'include/node')
@@ -42,14 +55,14 @@ function generateWorkspace () {
   const original = copyOriginalHeaders()
   fs.copySync(original, workspace)
   if (fs.existsSync(patch)) {
-    spawnSync('patch', ['-p1', '-i', patch], workspace)
+    spawnSync(patchExe, ['-p1', '-i', patch], workspace)
   }
 }
 
 async function diffHeaders () {
   const patches = path.join(root, 'patches')
   fs.mkdirSync(patches, { recursive: true })
-  const { stdio } = spawn('diff', ['-urN', path.relative(temp, original), path.relative(temp, workspace)], {
+  const { stdio } = spawn(diffExe, ['-urN', path.relative(temp, original), path.relative(temp, workspace)], {
     stdio: ['inherit', 'pipe', 'inherit'],
     env: process.env,
     cwd: temp
