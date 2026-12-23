@@ -693,6 +693,63 @@ async function testTerminateWorkerReturnsPromise () {
   }
 }
 
+async function testErrorEventWithNullErrorPreservesMessage () {
+  const createLoadedManager = (logged) => {
+    const manager = new ThreadManager({
+      printErr (msg) { logged.push(msg) },
+      onCreateWorker: () => new FakeWorker((data, currentWorker) => {
+        if (data.__emnapi__?.type === 'load') {
+          Promise.resolve().then(() => currentWorker.emit('message', message('loaded', {})))
+        }
+      })
+    })
+    manager.setup({}, {})
+    return manager
+  }
+
+  // Browser ErrorEvent with `error: null` (common in Chromium for Worker script /
+  // importScripts failures) must preserve `event.message` instead of normalizing `null`
+  // into "Worker sent an unknown error".
+  {
+    const logged = []
+    const manager = createLoadedManager(logged)
+    const worker = manager.allocateUnusedWorker()
+    await manager.loadWasmModuleToWorker(worker)
+    const msg = "Uncaught NetworkError: Failed to execute 'importScripts' on 'WorkerGlobalScope'"
+    assert.throws(
+      () => worker.emit('error', { error: null, message: msg }),
+      error => error instanceof Error && error.message === msg
+    )
+    assert.ok(logged.some(line => line.includes(msg)))
+  }
+
+  // Non-null nested `error` continues to be unwrapped.
+  {
+    const logged = []
+    const manager = createLoadedManager(logged)
+    const worker = manager.allocateUnusedWorker()
+    await manager.loadWasmModuleToWorker(worker)
+    const nested = new Error('nested boom')
+    assert.throws(
+      () => worker.emit('error', { error: nested, message: 'outer message' }),
+      error => error === nested
+    )
+    assert.ok(logged.some(line => line.includes('nested boom')))
+  }
+
+  // `error: null` with no `message` still falls back to the default message.
+  {
+    const logged = []
+    const manager = createLoadedManager(logged)
+    const worker = manager.allocateUnusedWorker()
+    await manager.loadWasmModuleToWorker(worker)
+    assert.throws(
+      () => worker.emit('error', { error: null }),
+      error => error instanceof Error && error.message === 'Worker sent an unknown error'
+    )
+  }
+}
+
 await testThreadSpawnAfterCrossAgentMemoryGrowth()
 await testThreadSpawnNormalizesBigintAddress()
 await testThreadSpawnNormalizesNegativeAddress()
@@ -709,4 +766,5 @@ await testSpawnLoadsNeverLoadedPoolWorker()
 await testLateLoadedFromTerminatedWorkerIsQuiet()
 await testQueuedStartIsFailedWhenLoadFails()
 await testTerminateWorkerReturnsPromise()
+await testErrorEventWithNullErrorPreservesMessage()
 await main(WASI, WASIThreads, Worker, process, './worker.js')

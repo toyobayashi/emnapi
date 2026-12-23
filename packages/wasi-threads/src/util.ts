@@ -25,7 +25,7 @@ export function normalizeError (value: unknown): Error {
 
   if (typeof value === 'object' && value !== null && 'error' in value) {
     const nested = (value as { error?: unknown }).error
-    if (nested !== undefined && nested !== value) return normalizeError(nested)
+    if (nested !== undefined && nested !== null && nested !== value) return normalizeError(nested)
   }
 
   const record = typeof value === 'object' && value !== null
