@@ -25,6 +25,13 @@ module.exports = loadPromise.then(async binding => {
     buffer = null
     await common.gcUntil(() => binding.getDeleterCallCount() === 2)
 
+    const wrapped = binding.wrapBuffer()
+    assert.strictEqual(wrapped.length, 8)
+    // views on the same memory that were not created by the addon
+    binding.wrapBuffer(wrapped.subarray(0, 4))
+    binding.wrapBuffer(new Uint8Array(wrapped.buffer, wrapped.byteOffset, 4))
+    binding.wrapBuffer(new Uint8Array(4))
+
     // To test this doesn't crash
     binding.invalidObjectAsBuffer({})
 

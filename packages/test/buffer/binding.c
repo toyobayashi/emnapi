@@ -181,6 +181,36 @@ static napi_value bufferInfo(napi_env env, napi_callback_info info) {
   return returnValue;
 }
 
+// Wraps args[0], or a new buffer, and finds the wrapped pointer again
+static napi_value wrapBuffer(napi_env env, napi_callback_info info) {
+  static int native_object;
+  size_t argc = 1;
+  napi_value buffer;
+  void* data;
+  size_t length;
+  void* wrapped = NULL;
+  NODE_API_CALL(env, napi_get_cb_info(env, info, &argc, &buffer, NULL, NULL));
+  if (argc == 0) {
+    NODE_API_CALL(env, napi_create_buffer(env, 8, &data, &buffer));
+  }
+  NODE_API_CALL(env,
+      napi_wrap(env, buffer, &native_object, NULL, NULL, NULL));
+  NODE_API_CALL(env, napi_get_buffer_info(env, buffer, &data, &length));
+  NODE_API_ASSERT(env,
+      napi_wrap(env, buffer, &native_object, NULL, NULL, NULL) ==
+          napi_invalid_arg,
+      "napi_wrap twice");
+  NODE_API_CALL(env, napi_unwrap(env, buffer, &wrapped));
+  NODE_API_ASSERT(env, wrapped == &native_object, "napi_unwrap");
+  wrapped = NULL;
+  NODE_API_CALL(env, napi_remove_wrap(env, buffer, &wrapped));
+  NODE_API_ASSERT(env, wrapped == &native_object, "napi_remove_wrap");
+  NODE_API_ASSERT(env,
+      napi_unwrap(env, buffer, &wrapped) == napi_invalid_arg,
+      "napi_unwrap after napi_remove_wrap");
+  return buffer;
+}
+
 static napi_value staticBuffer(napi_env env, napi_callback_info info) {
   napi_value theBuffer;
   NODE_API_CALL(env,
@@ -455,6 +485,7 @@ static napi_value Init(napi_env env, napi_value exports) {
     DECLARE_NODE_API_PROPERTY("copyBufferEdgeCases", copyBufferEdgeCases),
     DECLARE_NODE_API_PROPERTY("bufferHasInstance", bufferHasInstance),
     DECLARE_NODE_API_PROPERTY("bufferInfo", bufferInfo),
+    DECLARE_NODE_API_PROPERTY("wrapBuffer", wrapBuffer),
     DECLARE_NODE_API_PROPERTY("staticBuffer", staticBuffer),
     DECLARE_NODE_API_PROPERTY("invalidObjectAsBuffer", invalidObjectAsBuffer),
     DECLARE_NODE_API_PROPERTY("getMemoryDataAsArray", getMemoryDataAsArray),

@@ -81,6 +81,9 @@ export function emnapiGetHandle (js_object: napi_value): { status: napi_status; 
   }
 
   if (typeof emnapiExternalMemory !== 'undefined' && ArrayBuffer.isView(jsValue)) {
+    // registers a view on the wasm memory that is not known yet, so that the
+    // result for a view never changes
+    emnapiExternalMemory.getOrUpdateMemoryView(jsValue)
     if (emnapiExternalMemory.wasmMemoryViewTable.has(jsValue)) {
       jsValue = emnapiExternalMemory.wasmMemoryViewTable.get(jsValue)!
     }
@@ -138,12 +141,12 @@ export function emnapiUnwrap (env: napi_env, js_object: napi_value, result: void
     if (action === UnwrapAction.KeepWrap) {
       if (!result) return envObject.setLastError(napi_status.napi_invalid_arg)
     }
-    const value = emnapiCtx.jsValueFromNapiValue(js_object)!
-    const type = typeof value
-    if (!((type === 'object' && value !== null) || type === 'function')) {
-      return envObject.setLastError(napi_status.napi_invalid_arg)
+    // the same object that emnapiWrap() used
+    const handleResult = emnapiGetHandle(js_object)
+    if (handleResult.status !== napi_status.napi_ok) {
+      return envObject.setLastError(handleResult.status)
     }
-    const binding = envObject.getObjectBinding(value)
+    const binding = envObject.getObjectBinding(handleResult.value!)
     const referenceId = binding.wrapped
     const ref = emnapiCtx.getRef(referenceId)
     if (!ref) return envObject.setLastError(napi_status.napi_invalid_arg)
