@@ -180,6 +180,12 @@ module.exports = loadPromise.then(async binding => {
     }
   }
 
+  // napi_get_buffer_info reports the length in bytes for every view type
+  for (const Ctor of [Uint8Array, Uint16Array, Float32Array, Float64Array, BigInt64Array]) {
+    assert.strictEqual(binding.getBufferInfoLength(new Ctor(3)), 3 * Ctor.BYTES_PER_ELEMENT)
+  }
+  assert.strictEqual(binding.getBufferInfoLength(new DataView(new ArrayBuffer(16), 4)), 12)
+
   const buffer = Buffer.allocUnsafe(6).fill(66)
   arrayBuffer = buffer.buffer
   typedArray = new Uint8Array(arrayBuffer, buffer.byteOffset, buffer.byteLength)

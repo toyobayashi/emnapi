@@ -271,6 +271,18 @@ static napi_value getMemoryFirstByte(napi_env env, napi_callback_info info) {
   return returnValue;
 }
 
+static napi_value getBufferInfoLength(napi_env env, napi_callback_info info) {
+  size_t argc = 1;
+  napi_value args[1];
+  NODE_API_CALL(env, napi_get_cb_info(env, info, &argc, args, NULL, NULL));
+  NODE_API_ASSERT(env, argc == 1, "Wrong number of arguments");
+  size_t length;
+  NODE_API_CALL(env, napi_get_buffer_info(env, args[0], NULL, &length));
+  napi_value ret;
+  NODE_API_CALL(env, napi_create_double(env, (double)length, &ret));
+  return ret;
+}
+
 static napi_value getInfoOutputs(napi_env env, napi_callback_info info) {
   size_t argc = 2;
   napi_value args[2];
@@ -459,6 +471,7 @@ static napi_value Init(napi_env env, napi_value exports) {
     DECLARE_NODE_API_PROPERTY("invalidObjectAsBuffer", invalidObjectAsBuffer),
     DECLARE_NODE_API_PROPERTY("getMemoryDataAsArray", getMemoryDataAsArray),
     DECLARE_NODE_API_PROPERTY("getMemoryFirstByte", getMemoryFirstByte),
+    DECLARE_NODE_API_PROPERTY("getBufferInfoLength", getBufferInfoLength),
     DECLARE_NODE_API_PROPERTY("getInfoOutputs", getInfoOutputs),
     DECLARE_NODE_API_PROPERTY("getDataViewInfoOutputs", getDataViewInfoOutputs),
     DECLARE_NODE_API_PROPERTY("getArrayBufferInfoOutputs", getArrayBufferInfoOutputs),

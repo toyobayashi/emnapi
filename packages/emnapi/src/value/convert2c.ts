@@ -205,10 +205,23 @@ export function napi_get_buffer_info (
   $RETURN_STATUS_IF_FALSE!(envObject, bool, napi_status.napi_invalid_arg)
   // any-realm slot-based classification: the intrinsic @@toStringTag getter
   // returns undefined exactly for DataViews among ArrayBuffer views
-  if (emnapiExternalMemory.intrinsics.typedArray.tag.call(jsValue) === undefined) {
+  const tag = emnapiExternalMemory.intrinsics.typedArray.tag.call(jsValue)
+  if (tag === undefined) {
     return napi_get_dataview_info(env, buffer, length, data, 0, 0)
   }
-  return napi_get_typedarray_info(env, buffer, 0, length, data, 0, 0)
+  const status = napi_get_typedarray_info(env, buffer, 0, length, data, 0, 0)
+  if (status === napi_status.napi_ok && length) {
+    // napi_get_typedarray_info counts elements, but this function reports bytes
+    const elementSize = emnapiExternalMemory.intrinsics.ctors[tag]!.BYTES_PER_ELEMENT!
+    if (elementSize !== 1) {
+      from64('length')
+      let len = makeGetValue('length', 0, SIZE_TYPE) as number
+      from64('len')
+      len *= elementSize
+      makeSetValue('length', 0, 'len', SIZE_TYPE)
+    }
+  }
+  return status
 }
 
 /**
