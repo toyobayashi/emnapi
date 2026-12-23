@@ -165,6 +165,26 @@ static napi_value TestCreateFunctionKeyword(napi_env env, napi_callback_info inf
   return result;
 }
 
+static napi_value ReturnThis(napi_env env, napi_callback_info info) {
+  napi_value this_arg;
+  NODE_API_CALL(env, napi_get_cb_info(env, info, NULL, NULL, &this_arg, NULL));
+  return this_arg;
+}
+
+static napi_value TestCreateNamedFunction(napi_env env,
+                                          napi_callback_info info) {
+  size_t argc = 1;
+  napi_value arg, result;
+  char name[64];
+  size_t length;
+  NODE_API_CALL(env, napi_get_cb_info(env, info, &argc, &arg, NULL, NULL));
+  NODE_API_CALL(env,
+      napi_get_value_string_utf8(env, arg, name, sizeof(name), &length));
+  NODE_API_CALL(env,
+      napi_create_function(env, name, length, ReturnThis, NULL, &result));
+  return result;
+}
+
 EXTERN_C_START
 napi_value Init(napi_env env, napi_value exports) {
   napi_value fn1;
@@ -203,6 +223,14 @@ napi_value Init(napi_env env, napi_value exports) {
                                       NULL,
                                       &fn6));
 
+  napi_value fn7;
+  NODE_API_CALL(env, napi_create_function(env,
+                                      "TestCreateNamedFunction",
+                                      NAPI_AUTO_LENGTH,
+                                      TestCreateNamedFunction,
+                                      NULL,
+                                      &fn7));
+
   NODE_API_CALL(env, napi_set_named_property(env, exports, "TestCall", fn1));
   NODE_API_CALL(env, napi_set_named_property(env, exports, "TestName", fn2));
   NODE_API_CALL(env, napi_set_named_property(env, exports, "TestNameShort", fn3));
@@ -220,6 +248,11 @@ napi_value Init(napi_env env, napi_value exports) {
                                          exports,
                                          "TestCreateFunctionKeyword",
                                          fn6));
+
+  NODE_API_CALL(env, napi_set_named_property(env,
+                                         exports,
+                                         "TestCreateNamedFunction",
+                                         fn7));
 
   return exports;
 }

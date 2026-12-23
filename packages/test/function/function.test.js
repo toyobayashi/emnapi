@@ -28,6 +28,17 @@ module.exports = loadPromise.then(async test_function => {
   }
   assert.strictEqual(test_function.TestCall(func4, 1), 2)
 
+  // A function can have any name
+  for (const name of [
+    'foo', 'foo bar', 'my-fn', 'a.b', '1a', '\u00fcber', 'a(){}//',
+    'withScope', 'envObject', 'data', 'callbackWrapper', 'callback', 'arguments', 'class'
+  ]) {
+    const fn = test_function.TestCreateNamedFunction(name)
+    assert.strictEqual(fn.name, name)
+    const object = { fn }
+    assert.strictEqual(object.fn(), object, name)
+  }
+
   const wasmMemory = loadPromise.Module && loadPromise.Module.wasmMemory
   if (wasmMemory && wasmMemory.buffer instanceof ArrayBuffer) {
     assert.strictEqual(test_function.TestCall(() => {

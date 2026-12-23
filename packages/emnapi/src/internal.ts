@@ -19,17 +19,6 @@ export function emnapiCreateFunction<F extends (...args: any[]) => any> (envObje
     dynamicExecution = true
   }
 
-  if (!functionName) {
-    return {
-      status: napi_status.napi_ok,
-      f: emnapiCtx.createFunction(envObject, makeDynCall('ppp', 'cb'), data, functionName, dynamicExecution) as F
-    }
-  }
-
-  if (!(/^[_$a-zA-Z][_$a-zA-Z0-9]*$/.test(functionName))) {
-    return { status: napi_status.napi_invalid_arg, f: undefined! }
-  }
-
   return {
     status: napi_status.napi_ok,
     f: emnapiCtx.createFunction(envObject, makeDynCall('ppp', 'cb'), data, functionName, dynamicExecution) as F

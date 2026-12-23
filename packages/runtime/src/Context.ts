@@ -408,7 +408,12 @@ export class Context {
 
     let functionWrapper: Function
 
-    if (name && dynamicExecution && this.features.makeDynamicFunction) {
+    // The name is only put into source code if it is an identifier that does
+    // not hide a variable the function body uses
+    const isPlainIdentifier = /^[_$a-zA-Z][_$a-zA-Z0-9]*$/.test(name) &&
+      !/^(withScope|envObject|data|callbackWrapper|callback|arguments)$/.test(name)
+
+    if (isPlainIdentifier && dynamicExecution && this.features.makeDynamicFunction) {
       try {
         functionWrapper = this.features.makeDynamicFunction('withScope', 'envObject', 'data', 'callbackWrapper', 'callback',
           'return function ' + name + '(){' +
