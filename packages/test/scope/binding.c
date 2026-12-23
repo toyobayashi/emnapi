@@ -45,6 +45,57 @@ static napi_value NewScopeEscapeTwice(napi_env env, napi_callback_info info) {
   return NULL;
 }
 
+// Escaping a handle must not change what the other handles of the scope, or the
+// escaped handle itself, refer to.
+static napi_value NewScopeEscapeKeepsHandles(napi_env env,
+                                             napi_callback_info info) {
+  napi_escapable_handle_scope scope;
+  napi_value first, second, third, escapee, inner;
+  napi_handle_scope inner_scope;
+  int32_t value;
+
+  NODE_API_CALL(env, napi_open_escapable_handle_scope(env, &scope));
+  NODE_API_CALL(env, napi_create_int32(env, 1, &first));
+  NODE_API_CALL(env, napi_create_int32(env, 2, &second));
+  NODE_API_CALL(env, napi_open_handle_scope(env, &inner_scope));
+  NODE_API_CALL(env, napi_create_int32(env, 3, &inner));
+  NODE_API_CALL(env, napi_escape_handle(env, scope, second, &escapee));
+  NODE_API_CALL(env, napi_get_value_int32(env, inner, &value));
+  NODE_API_ASSERT(env, value == 3, "handle of the inner scope is unchanged");
+  NODE_API_CALL(env, napi_close_handle_scope(env, inner_scope));
+  NODE_API_CALL(env, napi_create_int32(env, 4, &third));
+
+  NODE_API_CALL(env, napi_get_value_int32(env, first, &value));
+  NODE_API_ASSERT(env, value == 1, "first handle is unchanged");
+  NODE_API_CALL(env, napi_get_value_int32(env, second, &value));
+  NODE_API_ASSERT(env, value == 2, "escaped handle is unchanged");
+  NODE_API_CALL(env, napi_get_value_int32(env, third, &value));
+  NODE_API_ASSERT(env, value == 4, "third handle is unchanged");
+  NODE_API_CALL(env, napi_close_escapable_handle_scope(env, scope));
+
+  // A new handle must not reuse the slot of the escaped one.
+  NODE_API_CALL(env, napi_create_int32(env, 5, &third));
+  return escapee;
+}
+
+// A handle that already belongs to an outer scope can be escaped as well, and
+// it uses up the one allowed escape.
+static napi_value NewScopeEscapeOuterHandle(napi_env env,
+                                            napi_callback_info info) {
+  napi_escapable_handle_scope scope;
+  napi_value outer, output, escapee, unused;
+  napi_status status;
+
+  NODE_API_CALL(env, napi_create_int32(env, 1, &outer));
+  NODE_API_CALL(env, napi_open_escapable_handle_scope(env, &scope));
+  NODE_API_CALL(env, napi_create_int32(env, 2, &output));
+  NODE_API_CALL(env, napi_escape_handle(env, scope, outer, &escapee));
+  status = napi_escape_handle(env, scope, output, &unused);
+  NODE_API_ASSERT(env, status == napi_escape_called_twice, "Escaping twice fails");
+  NODE_API_CALL(env, napi_close_escapable_handle_scope(env, scope));
+  return escapee;
+}
+
 static napi_value NewScopeWithException(napi_env env, napi_callback_info info) {
   napi_handle_scope scope;
   size_t argc;
@@ -75,6 +126,8 @@ napi_value Init(napi_env env, napi_value exports) {
     DECLARE_NODE_API_PROPERTY("NewScope", NewScope),
     DECLARE_NODE_API_PROPERTY("NewScopeEscape", NewScopeEscape),
     DECLARE_NODE_API_PROPERTY("NewScopeEscapeTwice", NewScopeEscapeTwice),
+    DECLARE_NODE_API_PROPERTY("NewScopeEscapeKeepsHandles", NewScopeEscapeKeepsHandles),
+    DECLARE_NODE_API_PROPERTY("NewScopeEscapeOuterHandle", NewScopeEscapeOuterHandle),
     DECLARE_NODE_API_PROPERTY("NewScopeWithException", NewScopeWithException),
   };
 

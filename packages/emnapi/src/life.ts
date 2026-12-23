@@ -29,6 +29,7 @@ export function napi_open_escapable_handle_scope (env: napi_env, result: Pointer
   const envObject: Env = $CHECK_ENV_NOT_IN_GC!(env)
   $CHECK_ARG!(envObject, result)
   const scope = emnapiCtx.openScope(envObject)
+  scope.reserveEscapeSlot()
   from64('result')
   makeSetValue('result', 0, 'scope.id', '*')
   return envObject.clearLastError()
@@ -58,6 +59,8 @@ export function napi_escape_handle (env: napi_env, scope: napi_escapable_handle_
     from64('result')
 
     const newHandle = scopeObject.escape(escapee as number)
+    // not opened with napi_open_escapable_handle_scope
+    if (!newHandle) return envObject.setLastError(napi_status.napi_invalid_arg)
     const value = newHandle
     makeSetValue('result', 0, 'value', '*')
     return envObject.clearLastError()

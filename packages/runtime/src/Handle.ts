@@ -108,12 +108,7 @@ export class HandleStore extends BaseArrayStore<any> {
     this._erase(start, end, weak)
   }
 
-  public swap (a: number, b: number): void {
-    const values = this._values
-    const h = values[a]!
-    values[a] = values[b]
-    // values[a]!.id = Number(a)
-    values[b] = h
-    // h.id = Number(b)
+  public assign<S> (id: number, value: S): void {
+    this._values[id] = value
   }
 }

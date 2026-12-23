@@ -18,6 +18,7 @@ export class HandleScope extends Disposable {
   public start: number
   public end: number
   private _escapeCalled: boolean = false
+  private _escapeSlot: number = 0
   public callbackInfo: ICallbackInfo
 
   public static create (parentScope: HandleScope | null, handleStore: HandleStore, start = parentScope?.end ?? 1, end = start): HandleScope {
@@ -45,6 +46,7 @@ export class HandleScope extends Disposable {
   public reuse (parentScope: HandleScope) {
     this.start = this.end = parentScope.end
     this._escapeCalled = false
+    this._escapeSlot = 0
   }
 
   public add<V> (value: V): number {
@@ -70,13 +72,23 @@ export class HandleScope extends Disposable {
     this.handleStore.erase(this.start, this.end, weak)
   }
 
-  public escape (handle: number): number {
-    if (handle < this.start || handle >= this.end) return handle
-    if (this._escapeCalled) return 0
-    this._escapeCalled = true
+  /**
+   * Makes the scope escapable. Must be called before any handle is added to
+   * the scope: the first handle is reserved for the escaped value, so that it
+   * can be handed over to the parent scope without touching the other handles.
+   */
+  public reserveEscapeSlot (): void {
+    this._escapeSlot = this.add(undefined)
+  }
 
-    const id = this.start
-    this.handleStore.swap(handle, id)
+  public escape (handle: number): number {
+    if (this._escapeCalled || this._escapeSlot === 0) return 0
+    this._escapeCalled = true
+    // constants, handles of an outer scope and references outlive this scope
+    if (handle < this.start || handle > 0x7fffffff) return handle
+
+    const id = this._escapeSlot
+    this.handleStore.assign(id, this.handleStore.deepDeref(handle))
     this.start++
     this.parent!.end++
     return id

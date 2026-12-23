@@ -18,6 +18,14 @@ export function _v8_close_handle_scope (): void {
 
 /**
  * @__deps $emnapiCtx
+ * @__sig vp
+ */
+export function _v8_handle_scope_reserve_escape_slot (scope: Pointer<unknown>): void {
+  emnapiCtx.getHandleScope(scope)!.reserveEscapeSlot()
+}
+
+/**
+ * @__deps $emnapiCtx
  * @__sig ppp
  */
 export function _v8_handle_scope_escape (scope: Pointer<unknown>, value: Pointer<unknown>): Pointer<unknown> {
