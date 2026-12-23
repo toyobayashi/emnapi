@@ -422,6 +422,7 @@ export class ObjectTemplate extends Template {
         callbackInfo.thiz = this
         callbackInfo.holder = this
         callbackInfo.fn = instance
+        callbackInfo.newTarget = new.target
         let ret: Ptr = 0
         try {
           ret = template._callAsFunctionHandler!.callbackWrap(

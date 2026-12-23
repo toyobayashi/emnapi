@@ -82,7 +82,7 @@ export class FunctionTemplate extends Template {
       const callbackInfo = scope.callbackInfo
       let returnValue: any
       try {
-        const callbackThis = _instanceTemplate && this instanceof _
+        const callbackThis = _instanceTemplate && (new.target !== undefined || this instanceof _)
           ? _instanceTemplate.applyToInstance(this)
           : this
         callbackInfo.data = callHandler ? callHandler.data : data
@@ -90,6 +90,7 @@ export class FunctionTemplate extends Template {
         callbackInfo.thiz = callbackThis
         callbackInfo.holder = signature ? callbackThis : (findHolder(callbackThis, _) || callbackThis)
         callbackInfo.fn = _
+        callbackInfo.newTarget = new.target
         const ret = callHandler
           ? callHandler.callbackWrap(ctx.getCurrentScope()!.id, callHandler.callback)
           : callback

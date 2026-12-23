@@ -18,6 +18,11 @@ NAN_METHOD(NewThing) {
   if (info.IsConstructCall()) info.GetReturnValue().Set(info.This());
 }
 
+NAN_METHOD(NewFields) {
+  Nan::Set(info.This(), New("fields").ToLocalChecked(),
+      New(info.This()->InternalFieldCount())).Check();
+}
+
 NAN_METHOD(EscapeValue) {
   Nan::EscapableHandleScope scope;
   Local<Object> value = New<Object>();
@@ -40,6 +45,16 @@ NAN_MODULE_INIT(Init) {
                              New("prototype-data").ToLocalChecked()));
   Local<Function> thing = GetFunction(thingTemplate).ToLocalChecked();
   Nan::Set(target, New("Thing").ToLocalChecked(), thing).Check();
+
+  Local<FunctionTemplate> fieldsTemplate = New<FunctionTemplate>(NewFields);
+  fieldsTemplate->InstanceTemplate()->SetInternalFieldCount(1);
+  Nan::Set(target, New("Fields").ToLocalChecked(),
+      GetFunction(fieldsTemplate).ToLocalChecked()).Check();
+
+  Local<ObjectTemplate> callableTemplate = New<ObjectTemplate>();
+  callableTemplate->SetCallAsFunctionHandler(InspectCallback);
+  Nan::Set(target, New("callable").ToLocalChecked(),
+      NewInstance(callableTemplate).ToLocalChecked()).Check();
   SetMethod(target, "escape", EscapeValue);
 }
 

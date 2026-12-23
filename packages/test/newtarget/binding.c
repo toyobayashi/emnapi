@@ -57,14 +57,30 @@ static napi_value OrdinaryFunction(napi_env env, napi_callback_info info) {
   return _true;
 }
 
+// Stores new.target, or null for an ordinary call, in the array that is passed
+// as the first argument
+static napi_value GetNewTarget(napi_env env, napi_callback_info info) {
+  size_t argc = 1;
+  napi_value out, new_target;
+  NODE_API_CALL(env, napi_get_cb_info(env, info, &argc, &out, NULL, NULL));
+  NODE_API_CALL(env, napi_get_new_target(env, info, &new_target));
+  if (new_target == NULL) {
+    NODE_API_CALL(env, napi_get_null(env, &new_target));
+  }
+  NODE_API_CALL(env, napi_set_element(env, out, 0, new_target));
+  return NULL;
+}
+
 EXTERN_C_START
 napi_value Init(napi_env env, napi_value exports) {
   const napi_property_descriptor desc[] = {
     DECLARE_NODE_API_PROPERTY("BaseClass", BaseClass),
     DECLARE_NODE_API_PROPERTY("OrdinaryFunction", OrdinaryFunction),
-    DECLARE_NODE_API_PROPERTY("Constructor", Constructor)
+    DECLARE_NODE_API_PROPERTY("Constructor", Constructor),
+    DECLARE_NODE_API_PROPERTY("GetNewTarget", GetNewTarget)
   };
-  NODE_API_CALL(env, napi_define_properties(env, exports, 3, desc));
+  NODE_API_CALL(env, napi_define_properties(
+      env, exports, sizeof(desc) / sizeof(*desc), desc));
   return exports;
 }
 EXTERN_C_END

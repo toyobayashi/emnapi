@@ -26,13 +26,14 @@ const callbackWrapper = (envObject: Env, callback: (env: Env) => napi_value) => 
   return (!napiValue) ? undefined : envObject.ctx.jsValueFromNapiValue(napiValue)!
 }
 
-const withScope = (envObject: Env, thiz: any, args: ArrayLike<any>, data: number | bigint, getFunction: () => Function, wrapper: (envObject: Env, callback: (env: Env) => napi_value) => any, callback: (env: Env) => napi_value) => {
+const withScope = (envObject: Env, thiz: any, args: ArrayLike<any>, data: number | bigint, getFunction: () => Function, newTarget: Function | undefined, wrapper: (envObject: Env, callback: (env: Env) => napi_value) => any, callback: (env: Env) => napi_value) => {
   const scope = envObject.ctx.openScope(envObject)
   const callbackInfo = scope.callbackInfo
   callbackInfo.data = data
   callbackInfo.args = args
   callbackInfo.thiz = thiz
   callbackInfo.fn = getFunction
+  callbackInfo.newTarget = newTarget
   try {
     return wrapper(envObject, callback)
   } catch (e) {
@@ -402,7 +403,7 @@ export class Context {
     // @ts-expect-error
     const staticFunctionWrapper = (withScope, envObject, data, callbackWrapper, callback) => {
       return function (this: any) {
-        return withScope(envObject, this, arguments, data, _, callbackWrapper, callback)
+        return withScope(envObject, this, arguments, data, _, new.target, callbackWrapper, callback)
       }
     }
 
@@ -412,7 +413,7 @@ export class Context {
       try {
         functionWrapper = this.features.makeDynamicFunction('withScope', 'envObject', 'data', 'callbackWrapper', 'callback',
           'return function ' + name + '(){' +
-            'return withScope(envObject,this,arguments,data,' + name + ',callbackWrapper,callback)' +
+            'return withScope(envObject,this,arguments,data,' + name + ',new.target,callbackWrapper,callback)' +
           '};'
         )
       } catch (_) {

@@ -23,4 +23,18 @@ module.exports = p.then(binding => {
   assert.ok(binding.OrdinaryFunction())
   assert.ok(
     new binding.Constructor(binding.Constructor) instanceof binding.Constructor)
+
+  const { GetNewTarget } = binding
+  class Derived extends GetNewTarget {}
+  const newTarget = (fn) => {
+    const out = []
+    fn(out)
+    return out[0]
+  }
+  assert.strictEqual(newTarget(out => new GetNewTarget(out)), GetNewTarget)
+  assert.strictEqual(newTarget(out => new Derived(out)), Derived)
+  assert.strictEqual(newTarget(out => Reflect.construct(GetNewTarget, [out], Object)), Object)
+  assert.strictEqual(newTarget(out => GetNewTarget(out)), null)
+  // an ordinary call, even though `this` is an instance
+  assert.strictEqual(newTarget(out => GetNewTarget.call(Object.create(GetNewTarget.prototype), out)), null)
 })

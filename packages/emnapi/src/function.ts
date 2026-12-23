@@ -184,14 +184,8 @@ export function napi_get_new_target (
 
   from64('result')
 
-  const cbinfoValue = emnapiCtx.getCallbackInfo(cbinfo)
-  const { thiz, fn } = cbinfoValue
-
-  const value = thiz == null || typeof fn !== 'function'
-    ? 0
-    : thiz instanceof fn
-      ? emnapiCtx.napiValueFromJsValue(fn)
-      : 0
+  const { newTarget } = emnapiCtx.getCallbackInfo(cbinfo)
+  const value = newTarget === undefined ? 0 : emnapiCtx.napiValueFromJsValue(newTarget)
 
   makeSetValue('result', 0, 'value', '*')
   return envObject.clearLastError()
