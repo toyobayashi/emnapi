@@ -326,6 +326,32 @@ module.exports = load('object').then(test_object => {
         fooSymbol])
   }
 
+  {
+    // Only array indices are numbers, any other digit string is a plain key.
+    const keys = ['0', '4294967294', '4294967295', '9007199254740993', '12345678901234567890']
+    const object = Object.fromEntries(keys.map(key => [key, 1]))
+    assert.deepStrictEqual(test_object.GetPropertyNames(object).sort(), keys.slice().sort())
+    assert.deepStrictEqual(test_object.GetOwnNamesKeepNumbers(object).sort(),
+      [0, 4294967294, '4294967295', '9007199254740993', '12345678901234567890'].sort())
+  }
+
+  {
+    // An accessor property counts as writable.
+    const object = Object.create({ a: 1, b: 2 }, {
+      a: { get () { return 1 }, enumerable: true, configurable: true }
+    })
+    assert.deepStrictEqual(test_object.GetOwnWritableNames(object), ['a'])
+    assert.deepStrictEqual(test_object.GetEnumerableWritableNames(object), ['a', 'b'])
+  }
+
+  {
+    // Like in a for-in loop, a non-enumerable property shadows an inherited one.
+    const object = Object.create({ shadowed: 1, inherited: 2 }, {
+      shadowed: { value: 3, enumerable: false }
+    })
+    assert.deepStrictEqual(test_object.GetPropertyNames(object), ['inherited'])
+  }
+
   // Verify that passing NULL to napi_set_property() results in the correct
   // error.
   assert.deepStrictEqual(test_object.TestSetProperty(), {

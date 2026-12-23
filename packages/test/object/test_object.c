@@ -231,6 +231,26 @@ static napi_value GetOwnConfigurableNames(napi_env env,
   return output;
 }
 
+static napi_value GetOwnNamesKeepNumbers(napi_env env,
+                                         napi_callback_info info) {
+  size_t argc = 1;
+  napi_value args[1];
+  NODE_API_CALL(env, napi_get_cb_info(env, info, &argc, args, NULL, NULL));
+
+  NODE_API_ASSERT(env, argc >= 1, "Wrong number of arguments");
+
+  napi_value output;
+  NODE_API_CALL(env,
+                napi_get_all_property_names(env,
+                                            args[0],
+                                            napi_key_own_only,
+                                            napi_key_all_properties,
+                                            napi_key_keep_numbers,
+                                            &output));
+
+  return output;
+}
+
 static napi_value Set(napi_env env, napi_callback_info info) {
   size_t argc = 3;
   napi_value args[3];
@@ -806,6 +826,8 @@ napi_value Init(napi_env env, napi_value exports) {
     DECLARE_NODE_API_PROPERTY("GetOwnWritableNames", GetOwnWritableNames),
     DECLARE_NODE_API_PROPERTY("GetEnumerableConfigurableNames",
                               GetEnumerableConfigurableNames),
+    DECLARE_NODE_API_PROPERTY("GetOwnNamesKeepNumbers",
+                              GetOwnNamesKeepNumbers),
     DECLARE_NODE_API_PROPERTY("GetOwnConfigurableNames",
                               GetOwnConfigurableNames),
     DECLARE_NODE_API_PROPERTY("Set", Set),
