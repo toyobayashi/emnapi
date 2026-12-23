@@ -484,6 +484,29 @@ static napi_value TestMemoryCorruption(napi_env env, napi_callback_info info) {
   return NULL;
 }
 
+// Creates a string from the bytes of a Uint8Array
+static napi_value TestUtf8Bytes(napi_env env, napi_callback_info info) {
+  size_t argc = 1;
+  napi_value args[1];
+  NODE_API_CALL(env, napi_get_cb_info(env, info, &argc, args, NULL, NULL));
+  NODE_API_ASSERT(env, argc == 1, "Wrong number of arguments");
+
+  void* data;
+  size_t length;
+  NODE_API_CALL(env, napi_get_typedarray_info(
+      env, args[0], NULL, &length, &data, NULL, NULL));
+
+  // The bytes behind the string must not be read
+  char buffer[64];
+  NODE_API_ASSERT(env, length <= 32, "Too many bytes");
+  memset(buffer, 0xbf, sizeof(buffer));
+  memcpy(buffer, data, length);
+
+  napi_value output;
+  NODE_API_CALL(env, napi_create_string_utf8(env, buffer, length, &output));
+  return output;
+}
+
 static napi_value TestUtf8Large(napi_env env, napi_callback_info info) {
   size_t size = 256 * 1024 * 1024;
   char* buffer = (char*)malloc(size);
@@ -543,6 +566,7 @@ napi_value Init(napi_env env, napi_value exports) {
       DECLARE_NODE_API_PROPERTY("TestPropertyKeyUtf16", TestPropertyKeyUtf16),
       DECLARE_NODE_API_PROPERTY("TestPropertyKeyUtf16AutoLength",
                                 TestPropertyKeyUtf16AutoLength),
+      DECLARE_NODE_API_PROPERTY("TestUtf8Bytes", TestUtf8Bytes),
       DECLARE_NODE_API_PROPERTY("TestUtf8Large", TestUtf8Large),
       DECLARE_NODE_API_PROPERTY("TestUtf16Large", TestUtf16Large),
   };

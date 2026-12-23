@@ -76,31 +76,47 @@ export var emnapiString = {
               pendingIndex = 0
             }
 
-            const byte1 = bytes[inputIndex++]
-            if ((byte1 & 0x80) === 0) {
-              pending[pendingIndex++] = byte1
-            } else if ((byte1 & 0xe0) === 0xc0) {
-              const byte2 = bytes[inputIndex++] & 0x3f
-              pending[pendingIndex++] = ((byte1 & 0x1f) << 6) | byte2
-            } else if ((byte1 & 0xf0) === 0xe0) {
-              const byte2 = bytes[inputIndex++] & 0x3f
-              const byte3 = bytes[inputIndex++] & 0x3f
-              pending[pendingIndex++] = ((byte1 & 0x1f) << 12) | (byte2 << 6) | byte3
-            } else if ((byte1 & 0xf8) === 0xf0) {
-              const byte2 = bytes[inputIndex++] & 0x3f
-              const byte3 = bytes[inputIndex++] & 0x3f
-              const byte4 = bytes[inputIndex++] & 0x3f
-
-              let codepoint = ((byte1 & 0x07) << 0x12) | (byte2 << 0x0c) | (byte3 << 0x06) | byte4
+            let codepoint = bytes[inputIndex++]
+            if (codepoint & 0x80) {
+              // same as TextDecoder: every maximal prefix of an invalid
+              // sequence is replaced by one U+FFFD
+              let continuationBytes = 0
+              let min = 0x80
+              let max = 0xbf
+              if (codepoint >= 0xc2 && codepoint <= 0xdf) {
+                continuationBytes = 1
+                codepoint &= 0x1f
+              } else if ((codepoint & 0xf0) === 0xe0) {
+                continuationBytes = 2
+                if (codepoint === 0xe0) min = 0xa0
+                if (codepoint === 0xed) max = 0x9f
+                codepoint &= 0x0f
+              } else if (codepoint >= 0xf0 && codepoint <= 0xf4) {
+                continuationBytes = 3
+                if (codepoint === 0xf0) min = 0x90
+                if (codepoint === 0xf4) max = 0x8f
+                codepoint &= 0x07
+              } else {
+                codepoint = 0xfffd
+              }
+              for (; continuationBytes > 0; --continuationBytes) {
+                const byte = bytes[inputIndex]
+                if (!(byte >= min && byte <= max)) {
+                  codepoint = 0xfffd
+                  break
+                }
+                inputIndex++
+                min = 0x80
+                max = 0xbf
+                codepoint = (codepoint << 6) | (byte & 0x3f)
+              }
               if (codepoint > 0xffff) {
                 codepoint -= 0x10000
-                pending[pendingIndex++] = (codepoint >>> 10) & 0x3ff | 0xd800
-                codepoint = 0xdc00 | codepoint & 0x3ff
+                pending[pendingIndex++] = (codepoint >>> 10) | 0xd800
+                codepoint = 0xdc00 | (codepoint & 0x3ff)
               }
-              pending[pendingIndex++] = codepoint
-            } else {
-              // invalid
             }
+            pending[pendingIndex++] = codepoint
           }
         }
       }
@@ -109,42 +125,45 @@ export var emnapiString = {
     if (constexpr('!TEXTDECODER')) {
       utf8Decoder = fallbackDecoder!
     } else if (constexpr('TEXTDECODER == 1')) {
-      utf8Decoder = typeof TextDecoder === 'function' ? new TextDecoder() : fallbackDecoder!
+      utf8Decoder = typeof TextDecoder === 'function' ? new TextDecoder('utf-8', { ignoreBOM: true }) : fallbackDecoder!
     } else if (constexpr('TEXTDECODER == 2')) {
-      utf8Decoder = new TextDecoder()
+      utf8Decoder = new TextDecoder('utf-8', { ignoreBOM: true })
     }
     emnapiString.utf8Decoder = utf8Decoder
 
-    let fallbackDecoder2: {
-      decode(input: Uint8Array<ArrayBufferLike>): string;
-    }
-    if (constexpr('!TEXTDECODER || TEXTDECODER == 1')) {
-      fallbackDecoder2 = {
-        decode (input: Uint8Array) {
-          const bytes = new Uint16Array(input.buffer, input.byteOffset, input.byteLength / 2)
-          if (bytes.length <= 0x1000) {
-            return String.fromCharCode.apply(null, bytes as any)
-          }
-          const chunks = [] as string[]
-          let i = 0
-          let len = 0
-          for (; i < bytes.length; i += len) {
-            len = Math.min(0x1000, bytes.length - i)
-            chunks.push(String.fromCharCode.apply(null, bytes.subarray(i, i + len) as any))
-          }
-          return chunks.join('')
+    const codeUnitDecoder: Decoder = {
+      decode (input: Uint8Array) {
+        if (input.byteOffset & 1) input = input.slice()
+        const bytes = new Uint16Array(input.buffer, input.byteOffset, input.byteLength / 2)
+        if (bytes.length <= 0x1000) {
+          return String.fromCharCode.apply(null, bytes as any)
         }
+        const chunks = [] as string[]
+        let i = 0
+        let len = 0
+        for (; i < bytes.length; i += len) {
+          len = Math.min(0x1000, bytes.length - i)
+          chunks.push(String.fromCharCode.apply(null, bytes.subarray(i, i + len) as any))
+        }
+        return chunks.join('')
       }
     }
-    let utf16Decoder: any
-    if (constexpr('!TEXTDECODER')) {
-      utf16Decoder = fallbackDecoder2!
-    } else if (constexpr('TEXTDECODER == 1')) {
-      utf16Decoder = typeof TextDecoder === 'function' ? new TextDecoder('utf-16le') : fallbackDecoder2!
+    let textDecoder: Decoder | undefined
+    if (constexpr('TEXTDECODER == 1')) {
+      textDecoder = typeof TextDecoder === 'function' ? new TextDecoder('utf-16le', { ignoreBOM: true }) : undefined
     } else if (constexpr('TEXTDECODER == 2')) {
-      utf16Decoder = new TextDecoder('utf-16le')
+      textDecoder = new TextDecoder('utf-16le', { ignoreBOM: true })
     }
-    emnapiString.utf16Decoder = utf16Decoder
+    emnapiString.utf16Decoder = textDecoder
+      ? {
+          decode (input: Uint8Array) {
+            const str = textDecoder.decode(input)
+            // TextDecoder replaces lone surrogates, which are valid in a
+            // JavaScript string: keep the code units as they are
+            return str.includes('\ufffd') ? codeUnitDecoder.decode(input) : str
+          }
+        }
+      : codeUnitDecoder
   },
   lengthBytesUTF8 (str: string): number {
     let c: number
@@ -176,28 +195,14 @@ export var emnapiString = {
     if (constexpr('TEXTDECODER != 2')) {
       length = end - ptr
       if (length <= 16) {
+        let str = ''
         let idx = ptr
-        var str = ''
-        while (idx < end) {
-          var u0 = HEAPU8[idx++]
-          if (!(u0 & 0x80)) { str += String.fromCharCode(u0); continue }
-          var u1 = HEAPU8[idx++] & 63
-          if ((u0 & 0xE0) === 0xC0) { str += String.fromCharCode(((u0 & 31) << 6) | u1); continue }
-          var u2 = HEAPU8[idx++] & 63
-          if ((u0 & 0xF0) === 0xE0) {
-            u0 = ((u0 & 15) << 12) | (u1 << 6) | u2
-          } else {
-            u0 = ((u0 & 7) << 18) | (u1 << 12) | (u2 << 6) | (HEAPU8[idx++] & 63)
-          }
-
-          if (u0 < 0x10000) {
-            str += String.fromCharCode(u0)
-          } else {
-            var ch = u0 - 0x10000
-            str += String.fromCharCode(0xD800 | (ch >> 10), 0xDC00 | (ch & 0x3FF))
-          }
+        for (; idx < end; ++idx) {
+          const ch = HEAPU8[idx]
+          if (ch & 0x80) break
+          str += String.fromCharCode(ch)
         }
-        return str
+        if (idx === end) return str
       }
     }
     return emnapiString.utf8Decoder.decode(emnapiString.getHeapViewOrCopy(HEAPU8, ptr, end))

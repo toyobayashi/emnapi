@@ -75,6 +75,41 @@ module.exports = function test (test_string) {
   latin1Cases.forEach((it) => testUnicodeCases(it.str, it.utf8Length, it.utf8InsufficientIdx))
   unicodeCases.forEach((it) => testUnicodeCases(it.str, it.utf8Length, it.utf8InsufficientIdx))
 
+  // The result must not depend on the length of the string.
+  for (const padding of ['', 'x'.repeat(30)]) {
+    // A leading U+FEFF is part of the string.
+    for (const str of ['\ufeff' + padding, '\ufeff\ufeffa' + padding]) {
+      assert.strictEqual(test_string.TestUtf8(str), str)
+      assert.strictEqual(test_string.TestUtf16(str), str)
+    }
+    // Lone surrogates are kept in UTF-16 strings.
+    for (const str of ['\ud800' + padding, padding + '\udc00a', padding + '\ud83d', '\ufffd' + padding + '\ud83d\ude00']) {
+      assert.strictEqual(test_string.TestUtf16(str), str)
+    }
+  }
+
+  // Invalid UTF-8 is replaced by U+FFFD.
+  for (const [bytes, expected] of [
+    [[0x80], '\ufffd'],
+    [[0xc3], '\ufffd'],
+    [[0xc3, 0x41], '\ufffdA'],
+    [[0xc0, 0x80], '\ufffd\ufffd'],
+    [[0xe2, 0x82], '\ufffd'],
+    [[0xe2, 0x82, 0x41], '\ufffdA'],
+    [[0xe0, 0x80, 0x80], '\ufffd\ufffd\ufffd'],
+    [[0xed, 0xa0, 0x80], '\ufffd\ufffd\ufffd'],
+    [[0xf0, 0x9f, 0x98], '\ufffd'],
+    [[0xf0, 0x9f, 0x98, 0x80], '\ud83d\ude00'],
+    [[0xf4, 0x90, 0x80, 0x80], '\ufffd\ufffd\ufffd\ufffd'],
+    [[0xff, 0x41], '\ufffdA']
+  ]) {
+    for (const padding of ['', 'x'.repeat(20)]) {
+      assert.strictEqual(
+        test_string.TestUtf8Bytes(Uint8Array.from([...Buffer.from(padding), ...bytes])),
+        padding + expected)
+    }
+  }
+
   assert.throws(() => {
     test_string.TestLargeUtf8()
   }, /^Error: Invalid argument$/)
