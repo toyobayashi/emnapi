@@ -69,6 +69,13 @@ module.exports = function test (test_string) {
     }
   }
 
+  // An explicit length includes embedded NUL characters.
+  for (const str of ['\0', 'a\0b', '\0\0ab\0']) {
+    assert.strictEqual(test_string.TestLatin1(str), str)
+    assert.strictEqual(test_string.TestLatin1External(str), str)
+    assert.strictEqual(test_string.TestPropertyKeyLatin1(str), str)
+  }
+
   asciiCases.forEach(testLatin1Cases)
   asciiCases.forEach((str) => testUnicodeCases(str, str.length, kInsufficientIdx))
   latin1Cases.forEach((it) => testLatin1Cases(it.str))

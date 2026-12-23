@@ -352,7 +352,6 @@ export var emnapiString = {
     } else {
       while (len < sizeLength) {
         const ch = makeGetValue('str', 0, 'u8') as number
-        if (!ch) break
         latin1String += convert(ch)
         len++
         str++
