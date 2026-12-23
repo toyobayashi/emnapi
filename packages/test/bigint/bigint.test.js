@@ -35,6 +35,8 @@ module.exports = promise.then(mod => {
     TestInt64,
     TestUint64,
     TestWords,
+    TestWordsInsufficient,
+    TestNotBigInt,
     CreateTooBigBigInt,
     MakeBigIntWordsThrow
   } = mod;
@@ -70,6 +72,14 @@ module.exports = promise.then(mod => {
     assert.strictEqual(bi, num)
     console.log(bi)
   })
+
+  // The word count is the number of words needed, not the number written.
+  assert.deepStrictEqual(TestWordsInsufficient(0n), [0, 0n])
+  assert.deepStrictEqual(TestWordsInsufficient(5n), [1, 5n])
+  assert.deepStrictEqual(TestWordsInsufficient((7n << 128n) + 5n), [3, 5n])
+
+  TestNotBigInt(1)
+  TestNotBigInt('1')
 
   assert.throws(CreateTooBigBigInt, {
     name: 'Error',

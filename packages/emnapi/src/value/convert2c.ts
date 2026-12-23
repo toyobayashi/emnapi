@@ -281,7 +281,7 @@ export function napi_get_date_value (env: napi_env, value: napi_value, result: P
     $CHECK_ARG!(envObject, result)
     const jsValue = emnapiCtx.jsValueFromNapiValue(value)!
     if (!(jsValue instanceof Date)) {
-      return envObject.setLastError(napi_status.napi_invalid_arg)
+      return envObject.setLastError(napi_status.napi_date_expected)
     }
     from64('result')
     v = (jsValue as Date).valueOf()
@@ -339,7 +339,7 @@ export function napi_get_value_bigint_int64 (env: napi_env, value: napi_value, r
   $CHECK_ARG!(envObject, lossless)
   const numberValue = emnapiCtx.jsValueFromNapiValue(value)!
   if (typeof numberValue !== 'bigint') {
-    return envObject.setLastError(napi_status.napi_number_expected)
+    return envObject.setLastError(napi_status.napi_bigint_expected)
   }
   from64('lossless')
   from64('result')
@@ -368,7 +368,7 @@ export function napi_get_value_bigint_uint64 (env: napi_env, value: napi_value, 
   $CHECK_ARG!(envObject, lossless)
   const numberValue = emnapiCtx.jsValueFromNapiValue(value)!
   if (typeof numberValue !== 'bigint') {
-    return envObject.setLastError(napi_status.napi_number_expected)
+    return envObject.setLastError(napi_status.napi_bigint_expected)
   }
   from64('lossless')
   from64('result')
@@ -438,7 +438,8 @@ export function napi_get_value_bigint_words (
       bigintValue = bigintValue >> BigInt(64)
     }
     makeSetValue('sign_bit', 0, 'isMinus ? 1 : 0', 'i32')
-    makeSetValue('word_count', 0, 'len', SIZE_TYPE)
+    // the number of words needed, which can be more than the words written
+    makeSetValue('word_count', 0, 'wordCount', SIZE_TYPE)
   }
   return envObject.clearLastError()
 }

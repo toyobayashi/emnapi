@@ -122,6 +122,51 @@ static napi_value TestWords(napi_env env, napi_callback_info info) {
   return output;
 }
 
+// Returns [word count, first word] for a buffer that has room for one word
+static napi_value TestWordsInsufficient(napi_env env, napi_callback_info info) {
+  size_t argc = 1;
+  napi_value args[1];
+  NODE_API_CALL(env, napi_get_cb_info(env, info, &argc, args, NULL, NULL));
+  NODE_API_ASSERT(env, argc >= 1, "Wrong number of arguments");
+
+  int sign_bit;
+  size_t word_count = 1;
+  uint64_t words[2] = { 0, 42 };
+  NODE_API_CALL(env, napi_get_value_bigint_words(
+        env, args[0], &sign_bit, &word_count, words));
+  NODE_API_ASSERT(env, words[1] == 42, "wrote more words than allowed");
+
+  napi_value output, element;
+  NODE_API_CALL(env, napi_create_array_with_length(env, 2, &output));
+  NODE_API_CALL(env, napi_create_uint32(env, (uint32_t)word_count, &element));
+  NODE_API_CALL(env, napi_set_element(env, output, 0, element));
+  NODE_API_CALL(env, napi_create_bigint_uint64(env, words[0], &element));
+  NODE_API_CALL(env, napi_set_element(env, output, 1, element));
+  return output;
+}
+
+static napi_value TestNotBigInt(napi_env env, napi_callback_info info) {
+  size_t argc = 1;
+  napi_value args[1];
+  int64_t int64_value;
+  uint64_t uint64_value;
+  size_t word_count;
+  bool lossless;
+  NODE_API_CALL(env, napi_get_cb_info(env, info, &argc, args, NULL, NULL));
+  NODE_API_ASSERT(env, argc >= 1, "Wrong number of arguments");
+
+  NODE_API_ASSERT(env,
+      napi_get_value_bigint_int64(env, args[0], &int64_value, &lossless) ==
+          napi_bigint_expected, "int64: napi_bigint_expected");
+  NODE_API_ASSERT(env,
+      napi_get_value_bigint_uint64(env, args[0], &uint64_value, &lossless) ==
+          napi_bigint_expected, "uint64: napi_bigint_expected");
+  NODE_API_ASSERT(env,
+      napi_get_value_bigint_words(env, args[0], NULL, &word_count, NULL) ==
+          napi_bigint_expected, "words: napi_bigint_expected");
+  return NULL;
+}
+
 // throws RangeError
 static napi_value CreateTooBigBigInt(napi_env env, napi_callback_info info) {
   int sign_bit = 0;
@@ -159,6 +204,8 @@ napi_value Init(napi_env env, napi_value exports) {
     DECLARE_NODE_API_PROPERTY("TestInt64", TestInt64),
     DECLARE_NODE_API_PROPERTY("TestUint64", TestUint64),
     DECLARE_NODE_API_PROPERTY("TestWords", TestWords),
+    DECLARE_NODE_API_PROPERTY("TestWordsInsufficient", TestWordsInsufficient),
+    DECLARE_NODE_API_PROPERTY("TestNotBigInt", TestNotBigInt),
     DECLARE_NODE_API_PROPERTY("CreateTooBigBigInt", CreateTooBigBigInt),
     DECLARE_NODE_API_PROPERTY("MakeBigIntWordsThrow", MakeBigIntWordsThrow),
   };

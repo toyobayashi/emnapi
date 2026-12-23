@@ -18,4 +18,5 @@ module.exports = load('date').then(test_date => {
   assert.strictEqual(test_date.isDate({}), false)
 
   assert.strictEqual(test_date.getDateValue(new Date(1549183351)), 1549183351)
+  assert.throws(() => test_date.getDateValue({}), /A date was expected/)
 })
