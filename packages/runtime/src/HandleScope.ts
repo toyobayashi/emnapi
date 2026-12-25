@@ -107,12 +107,12 @@ export class EscapableHandleScope extends HandleScope {
 
 export function convertInPlace (scope: HandleScope, escapable: boolean): void {
   if (escapable) {
+    if (scope.start !== scope.end) throw new Error('Cannot convert a non-empty scope to an escapable scope')
     if (!EscapableHandleScope.isEscapable(scope)) {
-      if (scope.start !== scope.end) throw new Error('Cannot convert a non-empty scope to an escapable scope')
       Object.setPrototypeOf(scope, EscapableHandleScope.prototype)
-      ;(scope as any)._escapeCalled = false
-      ;(scope as any)._escapeSlot = scope.add(undefined)
     }
+    ;(scope as any)._escapeCalled = false
+    ;(scope as any)._escapeSlot = scope.add(undefined)
   } else {
     if (EscapableHandleScope.isEscapable(scope)) {
       delete (scope as any)._escapeCalled
