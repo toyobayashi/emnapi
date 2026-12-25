@@ -10,10 +10,10 @@ const cjs = require('@emnapi/runtime')
 const esm = await import('@emnapi/runtime')
 const esmKeys = Object.getOwnPropertyNames(esm).filter(k => k !== 'default').sort()
 const cjsKeys = Object.getOwnPropertyNames(cjs).sort()
-assert.deepStrictEqual(cjsKeys, esmKeys, 'require() export names must exactly match the ESM export names')
 for (const key of esmKeys) {
   assert.strictEqual(cjs[key], esm[key], `require/import disagree on "${key}"`)
 }
+assert.deepStrictEqual(cjsKeys, esmKeys, 'require() export names must exactly match the ESM export names')
 
 // 2. the exports object is mutable (generated WASI loaders and test harnesses
 //    patch e.g. createContext on the shared require() cache entry)

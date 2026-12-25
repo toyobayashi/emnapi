@@ -20,6 +20,7 @@ module.exports.CountIdReuseAllocator = __emnapiRuntime.CountIdReuseAllocator
 module.exports.Disposable = __emnapiRuntime.Disposable
 module.exports.EmnapiError = __emnapiRuntime.EmnapiError
 module.exports.Env = __emnapiRuntime.Env
+module.exports.EscapableHandleScope = __emnapiRuntime.EscapableHandleScope
 module.exports.External = __emnapiRuntime.External
 module.exports.Finalizer = __emnapiRuntime.Finalizer
 module.exports.FunctionTemplate = __emnapiRuntime.FunctionTemplate

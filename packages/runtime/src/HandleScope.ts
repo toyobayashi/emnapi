@@ -17,7 +17,6 @@ export class HandleScope extends Disposable {
   public child: HandleScope | null
   public start: number
   public end: number
-  private _escapeCalled: boolean = false
   public callbackInfo: ICallbackInfo
 
   public static create (parentScope: HandleScope | null, handleStore: HandleStore, start = parentScope?.end ?? 1, end = start): HandleScope {
@@ -42,9 +41,9 @@ export class HandleScope extends Disposable {
     }
   }
 
-  public reuse (parentScope: HandleScope) {
+  public reuse (parentScope: HandleScope, escapable: boolean): void {
     this.start = this.end = parentScope.end
-    this._escapeCalled = false
+    convertInPlace(this, escapable)
   }
 
   public add<V> (value: V): number {
@@ -69,14 +68,33 @@ export class HandleScope extends Disposable {
     if (this.start === this.end) return
     this.handleStore.erase(this.start, this.end, weak)
   }
+}
+
+export class EscapableHandleScope extends HandleScope {
+  private _escapeCalled: boolean
+  private _escapeSlot: number
+
+  public static create (parentScope: HandleScope | null, handleStore: HandleStore, start = parentScope?.end ?? 1, end = start): EscapableHandleScope {
+    return new EscapableHandleScope(parentScope, handleStore, start, end)
+  }
+
+  public static isEscapable (scope: HandleScope): scope is EscapableHandleScope {
+    return scope instanceof EscapableHandleScope
+  }
+
+  constructor (parentScope: HandleScope | null, handleStore: HandleStore, start = parentScope?.end ?? 1, end = start) {
+    super(parentScope, handleStore, start, end)
+    this._escapeCalled = false
+    this._escapeSlot = this.add(undefined)
+  }
 
   public escape (handle: number): number {
-    if (handle < this.start || handle >= this.end) return handle
-    if (this._escapeCalled) return 0
+    if (this._escapeCalled || this._escapeSlot === 0) return 0
     this._escapeCalled = true
+    if (handle < this.start || handle > 0x7fffffff) return handle
 
-    const id = this.start
-    this.handleStore.swap(handle, id)
+    const id = this._escapeSlot
+    this.handleStore.assign(id, this.handleStore.deepDeref(handle))
     this.start++
     this.parent!.end++
     return id
@@ -84,5 +102,22 @@ export class HandleScope extends Disposable {
 
   public escapeCalled (): boolean {
     return this._escapeCalled
+  }
+}
+
+export function convertInPlace (scope: HandleScope, escapable: boolean): void {
+  if (escapable) {
+    if (scope.start !== scope.end) throw new Error('Cannot convert a non-empty scope to an escapable scope')
+    if (!EscapableHandleScope.isEscapable(scope)) {
+      Object.setPrototypeOf(scope, EscapableHandleScope.prototype)
+    }
+    ;(scope as any)._escapeCalled = false
+    ;(scope as any)._escapeSlot = scope.add(undefined)
+  } else {
+    if (EscapableHandleScope.isEscapable(scope)) {
+      delete (scope as any)._escapeCalled
+      delete (scope as any)._escapeSlot
+      Object.setPrototypeOf(scope, HandleScope.prototype)
+    }
   }
 }

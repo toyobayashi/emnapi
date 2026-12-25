@@ -1,4 +1,4 @@
-import type { HandleScope, ICallbackInfo } from './HandleScope'
+import { convertInPlace, EscapableHandleScope, type HandleScope, type ICallbackInfo } from './HandleScope'
 import { Env, EnvNativeBridge, NodeEnv } from './env'
 import {
   version,
@@ -443,8 +443,16 @@ export class Context {
     return this.isolate.getCurrentScope()
   }
 
-  public openScope (envObject: Env): HandleScope {
-    const scope = this.isolate.openScope()
+  public isEscapableScope (scope: HandleScope): scope is EscapableHandleScope {
+    return EscapableHandleScope.isEscapable(scope)
+  }
+
+  public toEscapableScope (scope: HandleScope): void {
+    convertInPlace(scope, true)
+  }
+
+  public openScope (envObject: Env, escapable = false): HandleScope {
+    const scope = this.isolate.openScope(escapable)
     envObject.openHandleScopes++
     return scope
   }

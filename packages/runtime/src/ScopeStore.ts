@@ -1,5 +1,5 @@
 import { HandleStore } from './Handle'
-import { HandleScope } from './HandleScope'
+import { HandleScope, EscapableHandleScope } from './HandleScope'
 import { BaseArrayStore } from './Store'
 
 export class ScopeStore extends BaseArrayStore<HandleScope> {
@@ -12,13 +12,15 @@ export class ScopeStore extends BaseArrayStore<HandleScope> {
     this.currentScope = this._rootScope
   }
 
-  public openScope (handleStore: HandleStore): HandleScope {
+  public openScope (handleStore: HandleStore, escapable: boolean): HandleScope {
     const currentScope = this.currentScope
     let scope = currentScope.child
     if (scope) {
-      scope.reuse(currentScope)
+      scope.reuse(currentScope, escapable)
     } else {
-      scope = new HandleScope(currentScope, handleStore)
+      scope = escapable
+        ? new EscapableHandleScope(currentScope, handleStore)
+        : new HandleScope(currentScope, handleStore)
       const id = currentScope.id as number + 1
       scope.id = id
       this._values[id as number] = scope

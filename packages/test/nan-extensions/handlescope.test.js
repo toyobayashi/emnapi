@@ -8,6 +8,7 @@ module.exports = {
       firstEmpty: false,
       secondEmpty: true
     })
+    assert.deepStrictEqual(binding.escapeKeepsHandles(), [1, 2, 2])
     assert.deepStrictEqual(binding.escapeThroughCaughtException(), { answer: 42 })
   }
 }
