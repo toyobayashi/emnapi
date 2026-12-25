@@ -47,6 +47,7 @@ NAN_METHOD(EscapeKeepsHandles) {
 NAN_MODULE_INIT(Init) {
   SetMethod(target, "escapeTwice", EscapeTwice);
   SetMethod(target, "escapeThroughCaughtException", EscapeThroughCaughtException);
+  SetMethod(target, "escapeKeepsHandles", EscapeKeepsHandles);
 }
 
 NODE_MODULE(handlescope, Init)
