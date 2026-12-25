@@ -12,6 +12,9 @@ module.exports = p.then(testHandleScope => {
 
   testHandleScope.NewScopeEscapeTwice()
 
+  assert.strictEqual(testHandleScope.NewScopeEscapeKeepsHandles(), 2)
+  assert.strictEqual(testHandleScope.NewScopeEscapeOuterHandle(), 1)
+
   assert.throws(
     () => {
       testHandleScope.NewScopeWithException(() => { throw new RangeError() })

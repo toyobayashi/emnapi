@@ -197,8 +197,8 @@ export class Isolate {
     return this._scopeStore.currentScope
   }
 
-  public openScope (): HandleScope {
-    return this._scopeStore.openScope(this._handleStore)
+  public openScope (escapable = false): HandleScope {
+    return this._scopeStore.openScope(this._handleStore, escapable)
   }
 
   public closeScope (_scope?: HandleScope): void {

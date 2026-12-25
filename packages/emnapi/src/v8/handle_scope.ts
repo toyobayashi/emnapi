@@ -22,6 +22,15 @@ export function _v8_close_handle_scope (): void {
  */
 export function _v8_handle_scope_escape (scope: Pointer<unknown>, value: Pointer<unknown>): Pointer<unknown> {
   const scopeValue = emnapiCtx.getHandleScope(scope)!
+  if (!emnapiCtx.isEscapableScope(scopeValue)) return 0
   from64('value')
   return scopeValue.escape(value as number)
+}
+
+/**
+ * @__deps $emnapiCtx
+ * @__sig vp
+ */
+export function _v8_handle_scope_reserve_escape_slot (scope: Pointer<unknown>): void {
+  emnapiCtx.toEscapableScope(emnapiCtx.getHandleScope(scope)!)
 }
