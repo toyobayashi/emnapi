@@ -31,6 +31,6 @@ export function _v8_handle_scope_escape (scope: Pointer<unknown>, value: Pointer
  * @__deps $emnapiCtx
  * @__sig vp
  */
-export function _v8_handle_scope_reserve_escape_slot (scope: Pointer<unknown>): void {
+export function _v8_handle_scope_to_escapable (scope: Pointer<unknown>): void {
   emnapiCtx.toEscapableScope(emnapiCtx.getHandleScope(scope)!)
 }
