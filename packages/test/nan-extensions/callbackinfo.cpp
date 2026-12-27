@@ -8,6 +8,8 @@ void InspectCallback(const v8::FunctionCallbackInfo<v8::Value>& info) {
   Nan::Set(result, New("this").ToLocalChecked(), info.This()).Check();
   Nan::Set(result, New("data").ToLocalChecked(), info.Data()).Check();
   Nan::Set(result, New("construct").ToLocalChecked(), New(info.IsConstructCall())).Check();
+  Nan::Set(result, New("fields").ToLocalChecked(),
+           New(info.This()->InternalFieldCount())).Check();
   Local<Value> newTarget = info.NewTarget();
   Nan::Set(result, New("newTarget").ToLocalChecked(),
       newTarget.IsEmpty() ? Undefined().As<Value>() : newTarget).Check();
@@ -29,6 +31,7 @@ NAN_MODULE_INIT(Init) {
   Local<FunctionTemplate> directTemplate = FunctionTemplate::New(
       Isolate::GetCurrent(), InspectCallback,
       New("direct-data").ToLocalChecked());
+  directTemplate->InstanceTemplate()->SetInternalFieldCount(1);
   Local<Function> direct = directTemplate->GetFunction(
       Isolate::GetCurrent()->GetCurrentContext()).ToLocalChecked();
   Nan::Set(target, New("inspect").ToLocalChecked(), direct).Check();
@@ -40,6 +43,12 @@ NAN_MODULE_INIT(Init) {
                              New("prototype-data").ToLocalChecked()));
   Local<Function> thing = GetFunction(thingTemplate).ToLocalChecked();
   Nan::Set(target, New("Thing").ToLocalChecked(), thing).Check();
+
+  Local<ObjectTemplate> callableTemplate = New<ObjectTemplate>();
+  callableTemplate->SetCallAsFunctionHandler(
+      InspectCallback, New("callable-data").ToLocalChecked());
+  Nan::Set(target, New("callable").ToLocalChecked(),
+           NewInstance(callableTemplate).ToLocalChecked()).Check();
   SetMethod(target, "escape", EscapeValue);
 }
 

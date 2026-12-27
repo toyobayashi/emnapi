@@ -110,14 +110,8 @@ export function _v8_cbinfo_holder (info: napi_callback_info): Pointer<unknown> {
  * @__sig pp
  */
 export function _v8_cbinfo_new_target (info: napi_callback_info): Pointer<unknown> {
-  const cbinfoValue = emnapiCtx.getCallbackInfo(info)
-  const { thiz, fn } = cbinfoValue
-
-  return thiz == null || typeof fn !== 'function'
-    ? 0
-    : thiz instanceof fn
-      ? emnapiCtx.napiValueFromJsValue(fn)
-      : 0
+  const { newTarget } = emnapiCtx.getCallbackInfo(info)
+  return newTarget === undefined ? 0 : emnapiCtx.napiValueFromJsValue(newTarget)
 }
 
 /**

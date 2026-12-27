@@ -57,6 +57,17 @@ static napi_value OrdinaryFunction(napi_env env, napi_callback_info info) {
   return _true;
 }
 
+static napi_value ReadNewTarget(napi_env env, napi_callback_info info) {
+  napi_value target, result;
+  NODE_API_CALL(env, napi_get_new_target(env, info, &target));
+  if (target == NULL) {
+    NODE_API_CALL(env, napi_get_null(env, &target));
+  }
+  NODE_API_CALL(env, napi_create_object(env, &result));
+  NODE_API_CALL(env, napi_set_named_property(env, result, "target", target));
+  return result;
+}
+
 EXTERN_C_START
 napi_value Init(napi_env env, napi_value exports) {
   const napi_property_descriptor desc[] = {
@@ -65,6 +76,17 @@ napi_value Init(napi_env env, napi_value exports) {
     DECLARE_NODE_API_PROPERTY("Constructor", Constructor)
   };
   NODE_API_CALL(env, napi_define_properties(env, exports, 3, desc));
+
+  napi_value read_function, read_class;
+  NODE_API_CALL(env, napi_create_function(env, "ReadTargetFunction",
+      NAPI_AUTO_LENGTH, ReadNewTarget, NULL, &read_function));
+  NODE_API_CALL(env, napi_define_class(env, "read target class",
+      NAPI_AUTO_LENGTH, ReadNewTarget, NULL, 0, NULL, &read_class));
+  NODE_API_CALL(env, napi_set_named_property(env, exports, "readTargetFunction",
+      read_function));
+  NODE_API_CALL(env, napi_set_named_property(env, exports, "readTargetClass",
+      read_class));
+
   return exports;
 }
 EXTERN_C_END
