@@ -165,6 +165,48 @@ static napi_value TestCreateFunctionKeyword(napi_env env, napi_callback_info inf
   return result;
 }
 
+static char function_data;
+static char constructor_data;
+
+static napi_value NamedCallback(napi_env env, napi_callback_info info) {
+  size_t argc = 1;
+  napi_value arg, receiver, new_target;
+  void* data;
+  NODE_API_CALL(env, napi_get_cb_info(env, info, &argc, &arg, &receiver, &data));
+  NODE_API_CALL(env, napi_get_new_target(env, info, &new_target));
+  NODE_API_ASSERT(env, argc == 1, "Expected a callback argument");
+
+  if (new_target != NULL) {
+    NODE_API_ASSERT(env, data == &constructor_data, "Unexpected constructor data");
+    NODE_API_CALL(env, napi_set_named_property(env, receiver, "value", arg));
+    return NULL;
+  }
+
+  NODE_API_ASSERT(env, data == &function_data, "Unexpected function data");
+  return arg;
+}
+
+static napi_value CreateNamedCallable(napi_env env, napi_callback_info info) {
+  size_t argc = 2;
+  napi_value args[2], result;
+  char name[128];
+  size_t length;
+  bool is_class;
+  NODE_API_CALL(env, napi_get_cb_info(env, info, &argc, args, NULL, NULL));
+  NODE_API_ASSERT(env, argc == 2, "Expected a name and a class flag");
+  NODE_API_CALL(env, napi_get_value_string_utf8(env, args[0], name, sizeof(name), &length));
+  NODE_API_CALL(env, napi_get_value_bool(env, args[1], &is_class));
+
+  if (is_class) {
+    NODE_API_CALL(env, napi_define_class(env, name, length, NamedCallback,
+                                         &constructor_data, 0, NULL, &result));
+  } else {
+    NODE_API_CALL(env, napi_create_function(env, name, length, NamedCallback,
+                                            &function_data, &result));
+  }
+  return result;
+}
+
 EXTERN_C_START
 napi_value Init(napi_env env, napi_value exports) {
   napi_value fn1;
@@ -220,6 +262,13 @@ napi_value Init(napi_env env, napi_value exports) {
                                          exports,
                                          "TestCreateFunctionKeyword",
                                          fn6));
+
+  napi_value create_named_callable;
+  NODE_API_CALL(env, napi_create_function(env, "createNamedCallable",
+                                          NAPI_AUTO_LENGTH, CreateNamedCallable,
+                                          NULL, &create_named_callable));
+  NODE_API_CALL(env, napi_set_named_property(env, exports, "createNamedCallable",
+                                             create_named_callable));
 
   return exports;
 }

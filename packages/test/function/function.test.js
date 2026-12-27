@@ -61,4 +61,20 @@ module.exports = loadPromise.then(async test_function => {
   })
 
   assert.strictEqual(test_function.TestCreateFunctionKeyword().name, 'catch')
+
+  for (const name of [
+    'data', 'withScope', 'envObject', 'callbackWrapper', 'callback', 'arguments',
+    '$data', '_data', '__proto__', 'class', '', 'two words', 'dash-name', '1st', '"quoted"\n',
+    'über', '🐈', 'a\0b', '\uFEFFleading byte order mark'
+  ]) {
+    const fn = test_function.createNamedCallable(name, false)
+    assert.strictEqual(fn.name, name)
+    assert.strictEqual(fn(42), 42, JSON.stringify(name))
+
+    const ctor = test_function.createNamedCallable(name, true)
+    assert.strictEqual(ctor.name, name)
+    const instance = new ctor(43)
+    assert.ok(instance instanceof ctor)
+    assert.strictEqual(instance.value, 43, JSON.stringify(name))
+  }
 })

@@ -7,9 +7,7 @@ import { $PREAMBLE, $CHECK_ARG, $CHECK_ENV, $CHECK_ENV_NOT_IN_GC, $GET_RETURN_ST
 export function _emnapi_create_function (utf8name: Pointer<const_char>, length: size_t, cb: napi_callback, data: void_p, result: Pointer<napi_value>): napi_status {
   from64('length')
 
-  const fresult = emnapiCreateFunction(emnapiEnv, utf8name, length, cb, data)
-  if (fresult.status !== napi_status.napi_ok) return emnapiEnv.setLastError(fresult.status)
-  const f = fresult.f
+  const f = emnapiCreateFunction(emnapiEnv, utf8name, length, cb, data)
   const value = emnapiCtx.napiValueFromJsValue(f)
   from64('result')
 
