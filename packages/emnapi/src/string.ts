@@ -17,7 +17,6 @@ export interface Decoder {
  */
 export var emnapiString = {
   utf8Decoder: undefined! as Decoder,
-  utf16Decoder: undefined! as Decoder,
   cachedMemoryBuffer: undefined as ArrayBufferLike | undefined,
   cachedHEAPU8: undefined as Uint8Array | undefined,
   cachedHEAPU16: undefined as Uint16Array | undefined,
@@ -47,65 +46,75 @@ export var emnapiString = {
     emnapiString.cachedMemoryBuffer = undefined
     emnapiString.cachedHEAPU8 = undefined
     emnapiString.cachedHEAPU16 = undefined
-    let fallbackDecoder: {
-      decode(bytes: Uint8Array<ArrayBufferLike>): string;
-    }
+    let fallbackDecoder: Decoder | undefined
     if (constexpr('!TEXTDECODER || TEXTDECODER == 1')) {
       fallbackDecoder = {
         decode (bytes: Uint8Array) {
-          let inputIndex = 0
-          const pendingSize = Math.min(0x1000, bytes.length + 1)
-          const pending = new Uint16Array(pendingSize)
-          const chunks = []
-          let pendingIndex = 0
+          const chunkSize = 0x1000
+          // A supplementary code point can add two code units at the boundary.
+          const output = new Uint16Array(Math.min(chunkSize + 1, bytes.length + 1))
+          const chunks: string[] = []
+          let written = 0
+          let codePoint = 0
+          let remaining = 0
+          let lower = 0x80
+          let upper = 0xbf
 
-          for (;;) {
-            const more = inputIndex < bytes.length
-
-            if (!more || (pendingIndex >= pendingSize - 1)) {
-              const subarray = pending.subarray(0, pendingIndex)
-              const arraylike = subarray as unknown as number[]
-              chunks.push(String.fromCharCode.apply(null, arraylike))
-
-              if (!more) {
-                return chunks.join('')
+          for (let i = 0; i < bytes.length; i++) {
+            const byte = bytes[i]
+            if (remaining === 0) {
+              if (byte >= 0xc2 && byte <= 0xf4) {
+                if (byte < 0xe0) {
+                  remaining = 1
+                  codePoint = byte & 0x1f
+                } else if (byte < 0xf0) {
+                  remaining = 2
+                  codePoint = byte & 0x0f
+                } else {
+                  remaining = 3
+                  codePoint = byte & 0x07
+                }
+                // The first continuation byte excludes overlong encodings,
+                // surrogate code points, and values beyond U+10FFFF.
+                lower = byte === 0xe0 ? 0xa0 : byte === 0xf0 ? 0x90 : 0x80
+                upper = byte === 0xed ? 0x9f : byte === 0xf4 ? 0x8f : 0xbf
+                continue
               }
-
-              bytes = bytes.subarray(inputIndex)
-              inputIndex = 0
-              pendingIndex = 0
+              codePoint = byte < 0x80 ? byte : 0xfffd
+            } else if (byte < lower || byte > upper) {
+              // Replace the incomplete sequence, then retry its rejecting byte.
+              codePoint = 0xfffd
+              remaining = 0
+              i--
+            } else {
+              codePoint = (codePoint << 6) | (byte & 0x3f)
+              lower = 0x80
+              upper = 0xbf
+              if (--remaining !== 0) continue
             }
 
-            const byte1 = bytes[inputIndex++]
-            if ((byte1 & 0x80) === 0) {
-              pending[pendingIndex++] = byte1
-            } else if ((byte1 & 0xe0) === 0xc0) {
-              const byte2 = bytes[inputIndex++] & 0x3f
-              pending[pendingIndex++] = ((byte1 & 0x1f) << 6) | byte2
-            } else if ((byte1 & 0xf0) === 0xe0) {
-              const byte2 = bytes[inputIndex++] & 0x3f
-              const byte3 = bytes[inputIndex++] & 0x3f
-              pending[pendingIndex++] = ((byte1 & 0x1f) << 12) | (byte2 << 6) | byte3
-            } else if ((byte1 & 0xf8) === 0xf0) {
-              const byte2 = bytes[inputIndex++] & 0x3f
-              const byte3 = bytes[inputIndex++] & 0x3f
-              const byte4 = bytes[inputIndex++] & 0x3f
-
-              let codepoint = ((byte1 & 0x07) << 0x12) | (byte2 << 0x0c) | (byte3 << 0x06) | byte4
-              if (codepoint > 0xffff) {
-                codepoint -= 0x10000
-                pending[pendingIndex++] = (codepoint >>> 10) & 0x3ff | 0xd800
-                codepoint = 0xdc00 | codepoint & 0x3ff
-              }
-              pending[pendingIndex++] = codepoint
+            if (codePoint > 0xffff) {
+              codePoint -= 0x10000
+              output[written++] = 0xd800 | (codePoint >>> 10)
+              output[written++] = 0xdc00 | (codePoint & 0x3ff)
             } else {
-              // invalid
+              output[written++] = codePoint
+            }
+            if (written >= chunkSize) {
+              chunks.push(String.fromCharCode.apply(null, output.subarray(0, written) as any))
+              written = 0
             }
           }
+
+          if (remaining !== 0) output[written++] = 0xfffd
+          const tail = String.fromCharCode.apply(null, output.subarray(0, written) as any)
+          if (chunks.length === 0) return tail
+          chunks.push(tail)
+          return chunks.join('')
         }
       }
     }
-    let utf8Decoder: any
+    let utf8Decoder: Decoder
     // Preserve a leading U+FEFF, just like the short-string and fallback decoders.
     if (constexpr('!TEXTDECODER')) {
       utf8Decoder = fallbackDecoder!
@@ -114,38 +123,7 @@ export var emnapiString = {
     } else if (constexpr('TEXTDECODER == 2')) {
       utf8Decoder = new TextDecoder('utf-8', { ignoreBOM: true })
     }
-    emnapiString.utf8Decoder = utf8Decoder
-
-    let fallbackDecoder2: {
-      decode(input: Uint8Array<ArrayBufferLike>): string;
-    }
-    if (constexpr('!TEXTDECODER || TEXTDECODER == 1')) {
-      fallbackDecoder2 = {
-        decode (input: Uint8Array) {
-          const bytes = new Uint16Array(input.buffer, input.byteOffset, input.byteLength / 2)
-          if (bytes.length <= 0x1000) {
-            return String.fromCharCode.apply(null, bytes as any)
-          }
-          const chunks = [] as string[]
-          let i = 0
-          let len = 0
-          for (; i < bytes.length; i += len) {
-            len = Math.min(0x1000, bytes.length - i)
-            chunks.push(String.fromCharCode.apply(null, bytes.subarray(i, i + len) as any))
-          }
-          return chunks.join('')
-        }
-      }
-    }
-    let utf16Decoder: any
-    if (constexpr('!TEXTDECODER')) {
-      utf16Decoder = fallbackDecoder2!
-    } else if (constexpr('TEXTDECODER == 1')) {
-      utf16Decoder = typeof TextDecoder === 'function' ? new TextDecoder('utf-16le') : fallbackDecoder2!
-    } else if (constexpr('TEXTDECODER == 2')) {
-      utf16Decoder = new TextDecoder('utf-16le')
-    }
-    emnapiString.utf16Decoder = utf16Decoder
+    emnapiString.utf8Decoder = utf8Decoder!
   },
   lengthBytesUTF8 (str: string): number {
     let c: number
@@ -175,30 +153,15 @@ export var emnapiString = {
       end = ptr + (length >>> 0)
     }
     if (constexpr('TEXTDECODER != 2')) {
-      length = end - ptr
-      if (length <= 16) {
-        let idx = ptr
-        var str = ''
-        while (idx < end) {
-          var u0 = HEAPU8[idx++]
-          if (!(u0 & 0x80)) { str += String.fromCharCode(u0); continue }
-          var u1 = HEAPU8[idx++] & 63
-          if ((u0 & 0xE0) === 0xC0) { str += String.fromCharCode(((u0 & 31) << 6) | u1); continue }
-          var u2 = HEAPU8[idx++] & 63
-          if ((u0 & 0xF0) === 0xE0) {
-            u0 = ((u0 & 15) << 12) | (u1 << 6) | u2
-          } else {
-            u0 = ((u0 & 7) << 18) | (u1 << 12) | (u2 << 6) | (HEAPU8[idx++] & 63)
-          }
-
-          if (u0 < 0x10000) {
-            str += String.fromCharCode(u0)
-          } else {
-            var ch = u0 - 0x10000
-            str += String.fromCharCode(0xD800 | (ch >> 10), 0xDC00 | (ch & 0x3FF))
-          }
+      if (end - ptr <= 16) {
+        let str = ''
+        let i = ptr
+        for (; i < end; i++) {
+          const byte = HEAPU8[i]
+          if (byte >= 0x80) break
+          str += String.fromCharCode(byte)
         }
-        return str
+        if (i === end) return str
       }
     }
     return emnapiString.utf8Decoder.decode(emnapiString.getHeapViewOrCopy(HEAPU8, ptr, end))
@@ -250,23 +213,35 @@ export var emnapiString = {
     if (!ptr || !length) return ''
     ptr >>>= 0
     let end = ptr
+    const aligned = (ptr & 1) === 0
+    const HEAPU8 = emnapiString.getHEAPU8()
     if (length === -1 || length === 4294967295) {
-      let idx = end >>> 1
-      const HEAPU16 = emnapiString.getHEAPU16()
-      while (HEAPU16[idx]) ++idx
-      end = (idx << 1) >>> 0
+      if (aligned) {
+        let idx = ptr >>> 1
+        const HEAPU16 = emnapiString.getHEAPU16()
+        while (HEAPU16[idx]) ++idx
+        end = idx * 2
+      } else {
+        while (HEAPU8[end] || HEAPU8[end + 1]) end += 2
+      }
     } else {
       end = ptr + (length >>> 0) * 2
     }
-    if (constexpr('TEXTDECODER != 2')) {
-      length = end - ptr
-      if (length <= 32) {
-        return String.fromCharCode.apply(null, new Uint16Array(wasmMemory.buffer, ptr, length / 2) as any)
-      }
+    if (aligned && end - ptr <= 32) {
+      return String.fromCharCode.apply(null, new Uint16Array(HEAPU8.buffer, ptr, (end - ptr) / 2) as any)
     }
 
-    const HEAPU8 = emnapiString.getHEAPU8()
-    return emnapiString.utf16Decoder.decode(emnapiString.getHeapViewOrCopy(HEAPU8, ptr, end))
+    // V8 creates the string from UTF-16 code units, preserving BOMs and
+    // unpaired surrogates. Decode the same code units in bounded chunks.
+    const bytes = aligned ? emnapiString.getHeapViewOrCopy(HEAPU8, ptr, end) : HEAPU8.slice(ptr, end)
+    const codeUnits = new Uint16Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 2)
+    const chunkSize = 0x1000
+    if (codeUnits.length <= chunkSize) return String.fromCharCode.apply(null, codeUnits as any)
+    const chunks: string[] = []
+    for (let i = 0; i < codeUnits.length; i += chunkSize) {
+      chunks.push(String.fromCharCode.apply(null, codeUnits.subarray(i, i + chunkSize) as any))
+    }
+    return chunks.join('')
   },
   stringToUTF16 (str: string, outPtr: number, maxBytesToWrite: number): number {
     if (maxBytesToWrite === undefined) {

@@ -484,6 +484,29 @@ static napi_value TestMemoryCorruption(napi_env env, napi_callback_info info) {
   return NULL;
 }
 
+static napi_value DecodeString(napi_env env, napi_callback_info info) {
+  size_t argc = 2;
+  napi_value args[2], result;
+  napi_typedarray_type type;
+  size_t available;
+  uint32_t length;
+  void* data;
+  NODE_API_CALL(env, napi_get_cb_info(env, info, &argc, args, NULL, NULL));
+  NODE_API_ASSERT(env, argc == 2, "Expected an input view and a length");
+  NODE_API_CALL(env, napi_get_typedarray_info(
+      env, args[0], &type, &available, &data, NULL, NULL));
+  NODE_API_CALL(env, napi_get_value_uint32(env, args[1], &length));
+  NODE_API_ASSERT(env, length <= available, "Length exceeds input view");
+
+  if (type == napi_uint8_array) {
+    NODE_API_CALL(env, napi_create_string_utf8(env, data, length, &result));
+  } else {
+    NODE_API_ASSERT(env, type == napi_uint16_array, "Expected UTF-16 code units");
+    NODE_API_CALL(env, napi_create_string_utf16(env, data, length, &result));
+  }
+  return result;
+}
+
 static napi_value TestUtf8Large(napi_env env, napi_callback_info info) {
   size_t size = 256 * 1024 * 1024;
   char* buffer = (char*)malloc(size);
@@ -543,6 +566,7 @@ napi_value Init(napi_env env, napi_value exports) {
       DECLARE_NODE_API_PROPERTY("TestPropertyKeyUtf16", TestPropertyKeyUtf16),
       DECLARE_NODE_API_PROPERTY("TestPropertyKeyUtf16AutoLength",
                                 TestPropertyKeyUtf16AutoLength),
+      DECLARE_NODE_API_PROPERTY("DecodeString", DecodeString),
       DECLARE_NODE_API_PROPERTY("TestUtf8Large", TestUtf8Large),
       DECLARE_NODE_API_PROPERTY("TestUtf16Large", TestUtf16Large),
   };
