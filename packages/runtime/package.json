@@ -1,6 +1,6 @@
 {
   "name": "@emnapi/runtime",
-  "version": "2.0.0-rc.1",
+  "version": "2.0.0-rc.2",
   "description": "emnapi runtime",
   "type": "module",
   "main": "./dist/emnapi.js",
@@ -15,9 +15,6 @@
       "default": "./dist/emnapi.js"
     },
     "./package.json": "./package.json"
-  },
-  "dependencies": {
-    "tslib": "^2.4.0"
   },
   "scripts": {
     "build": "rollup -c",

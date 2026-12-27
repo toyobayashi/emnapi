@@ -10,7 +10,6 @@
     "importHelpers": true,
     "outDir": "./dist",
     "paths": {
-      "tslib" : ["../../node_modules/tslib/tslib.d.ts"],
       "@emnapi/wasi-threads": ["../wasi-threads/dist/types/index.d.ts"],
       "@/*": ["./src/*"],
     }

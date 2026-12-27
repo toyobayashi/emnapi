@@ -1,6 +1,6 @@
 {
   "name": "@emnapi/core",
-  "version": "2.0.0-rc.1",
+  "version": "2.0.0-rc.2",
   "description": "emnapi core",
   "type": "module",
   "main": "./dist/emnapi-core.js",
@@ -17,8 +17,7 @@
     "./package.json": "./package.json"
   },
   "dependencies": {
-    "@emnapi/wasi-threads": "2.3.0",
-    "tslib": "^2.4.0"
+    "@emnapi/wasi-threads": "2.3.1"
   },
   "scripts": {
     "build": "node ./script/build.js && rollup -c",
