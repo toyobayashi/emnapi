@@ -35,9 +35,7 @@ export function napi_define_class (
     if (!((length >= -1 && length <= 2147483647) || length === 4294967295) || (!utf8name)) {
       return envObject.setLastError(napi_status.napi_invalid_arg)
     }
-    const fresult = emnapiCreateFunction(envObject, utf8name, length, constructor, callback_data)
-    if (fresult.status !== napi_status.napi_ok) return envObject.setLastError(fresult.status)
-    const F = fresult.f
+    const F = emnapiCreateFunction(envObject, utf8name, length, constructor, callback_data)
 
     let propertyName: string | symbol
 

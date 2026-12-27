@@ -6,7 +6,7 @@ import { emnapiString } from './string'
 import { emnapiExternalMemory } from './memory'
 import { $CHECK_ARG, $GET_RETURN_STATUS, $PREAMBLE } from './macro'
 
-export function emnapiCreateFunction<F extends (...args: any[]) => any> (envObject: Env, utf8name: Pointer<const_char>, length: size_t, cb: napi_callback, data: void_p): { status: napi_status; f: F } {
+export function emnapiCreateFunction<F extends (...args: any[]) => any> (envObject: Env, utf8name: Pointer<const_char>, length: size_t, cb: napi_callback, data: void_p): F {
   from64('utf8name')
 
   const functionName = (!utf8name || !length) ? '' : (emnapiString.UTF8ToString(utf8name as number, length))
@@ -19,21 +19,7 @@ export function emnapiCreateFunction<F extends (...args: any[]) => any> (envObje
     dynamicExecution = true
   }
 
-  if (!functionName) {
-    return {
-      status: napi_status.napi_ok,
-      f: emnapiCtx.createFunction(envObject, makeDynCall('ppp', 'cb'), data, functionName, dynamicExecution) as F
-    }
-  }
-
-  if (!(/^[_$a-zA-Z][_$a-zA-Z0-9]*$/.test(functionName))) {
-    return { status: napi_status.napi_invalid_arg, f: undefined! }
-  }
-
-  return {
-    status: napi_status.napi_ok,
-    f: emnapiCtx.createFunction(envObject, makeDynCall('ppp', 'cb'), data, functionName, dynamicExecution) as F
-  }
+  return emnapiCtx.createFunction(envObject, makeDynCall('ppp', 'cb'), data, functionName, dynamicExecution) as F
 }
 
 export function emnapiDefineProperty (envObject: Env, obj: object, propertyName: string | symbol, method: napi_callback, getter: napi_callback, setter: napi_callback, value: napi_value, attributes: number, data: void_p): void {
@@ -41,10 +27,10 @@ export function emnapiDefineProperty (envObject: Env, obj: object, propertyName:
     let localGetter: () => any
     let localSetter: (v: any) => void
     if (getter) {
-      localGetter = emnapiCreateFunction(envObject, 0, 0, getter, data).f
+      localGetter = emnapiCreateFunction(envObject, 0, 0, getter, data)
     }
     if (setter) {
-      localSetter = emnapiCreateFunction(envObject, 0, 0, setter, data).f
+      localSetter = emnapiCreateFunction(envObject, 0, 0, setter, data)
     }
     const desc: PropertyDescriptor = {
       configurable: (attributes & napi_property_attributes.napi_configurable) !== 0,
@@ -54,7 +40,7 @@ export function emnapiDefineProperty (envObject: Env, obj: object, propertyName:
     }
     Object.defineProperty(obj, propertyName, desc)
   } else if (method) {
-    const localMethod = emnapiCreateFunction(envObject, 0, 0, method, data).f
+    const localMethod = emnapiCreateFunction(envObject, 0, 0, method, data)
     const desc: PropertyDescriptor = {
       configurable: (attributes & napi_property_attributes.napi_configurable) !== 0,
       enumerable: (attributes & napi_property_attributes.napi_enumerable) !== 0,

@@ -397,37 +397,31 @@ export class Context {
       return napiCallback(envObject.address, envObject.ctx.getCurrentScope()!.id)
     }
 
-    let _: Function
-
-    // @ts-expect-error
-    const staticFunctionWrapper = (withScope, envObject, data, callbackWrapper, callback) => {
-      return function (this: any) {
-        return withScope(envObject, this, arguments, data, _, callbackWrapper, callback)
-      }
-    }
-
-    let functionWrapper: Function
-
-    if (name && dynamicExecution && this.features.makeDynamicFunction) {
+    // A function called "arguments" cannot refer to itself by name inside its body.
+    if (dynamicExecution && this.features.makeDynamicFunction && name !== 'arguments' && /^[_$a-zA-Z][_$a-zA-Z0-9]*$/.test(name)) {
+      // Give the factory parameters a different first character from the function name.
+      const prefix = name.startsWith('$') ? '_' : '$'
       try {
-        functionWrapper = this.features.makeDynamicFunction('withScope', 'envObject', 'data', 'callbackWrapper', 'callback',
-          'return function ' + name + '(){' +
-            'return withScope(envObject,this,arguments,data,' + name + ',callbackWrapper,callback)' +
-          '};'
+        const makeWrapper = this.features.makeDynamicFunction(
+          `${prefix}withScope`, `${prefix}envObject`, `${prefix}data`, `${prefix}callbackWrapper`, `${prefix}callback`,
+          `return function ${name}() {
+            return ${prefix}withScope(${prefix}envObject, this, arguments, ${prefix}data, ${name}, ${prefix}callbackWrapper, ${prefix}callback);
+          };`
         )
+        return makeWrapper(withScope, envObject, data, callbackWrapper, callback) as Function
       } catch (_) {
-        functionWrapper = staticFunctionWrapper
+        // Fall back to a static wrapper when dynamic function creation fails.
       }
-    } else {
-      functionWrapper = staticFunctionWrapper
     }
 
-    _ = functionWrapper(withScope, envObject, data, callbackWrapper, callback)
-    if (functionWrapper === staticFunctionWrapper && this.features.setFunctionName && name) {
-      this.features.setFunctionName(_, name)
+    const makeStaticWrapper = () => function (this: any) {
+      return withScope(envObject, this, arguments, data, fn, callbackWrapper, callback)
     }
-
-    return _
+    const fn = makeStaticWrapper()
+    if (name) {
+      this.features.setFunctionName?.(fn, name)
+    }
+    return fn
   }
 
   public createTrackedFinalizer (

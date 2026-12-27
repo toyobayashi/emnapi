@@ -106,12 +106,13 @@ export var emnapiString = {
       }
     }
     let utf8Decoder: any
+    // Preserve a leading U+FEFF, just like the short-string and fallback decoders.
     if (constexpr('!TEXTDECODER')) {
       utf8Decoder = fallbackDecoder!
     } else if (constexpr('TEXTDECODER == 1')) {
-      utf8Decoder = typeof TextDecoder === 'function' ? new TextDecoder() : fallbackDecoder!
+      utf8Decoder = typeof TextDecoder === 'function' ? new TextDecoder('utf-8', { ignoreBOM: true }) : fallbackDecoder!
     } else if (constexpr('TEXTDECODER == 2')) {
-      utf8Decoder = new TextDecoder()
+      utf8Decoder = new TextDecoder('utf-8', { ignoreBOM: true })
     }
     emnapiString.utf8Decoder = utf8Decoder
 
