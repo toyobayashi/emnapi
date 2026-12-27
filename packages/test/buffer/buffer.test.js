@@ -44,6 +44,50 @@ module.exports = loadPromise.then(async binding => {
   new MessageChannel().port1.postMessage(arrayBuffer, [arrayBuffer])
   assert.deepStrictEqual(binding.getMemoryDataAsArray(arrayBuffer), [])
 
+  for (const view of [
+    new Uint8Array(3),
+    new Uint16Array(new ArrayBuffer(16), 2, 3),
+    new Float64Array(2),
+    new BigInt64Array(3),
+    new DataView(new ArrayBuffer(16), 4)
+  ]) {
+    const length = view.byteLength
+    Object.defineProperty(view, 'byteLength', {
+      get () { throw new Error('Buffer info must read the intrinsic byte length') }
+    })
+    const info = binding.getBufferInfoOutputs(view)
+    assert.strictEqual(info.length, length)
+    assert.notStrictEqual(info.data, 0)
+  }
+
+  const detachedBuffer = new ArrayBuffer(16)
+  const detachedViews = [new Float64Array(detachedBuffer), new DataView(detachedBuffer)]
+  new MessageChannel().port1.postMessage(detachedBuffer, [detachedBuffer])
+  for (const view of detachedViews) {
+    assert.deepStrictEqual(binding.getBufferInfoOutputs(view), { length: 0, data: 0 })
+  }
+
+  if (typeof ArrayBuffer.prototype.resize === 'function') {
+    const resizable = new ArrayBuffer(16, { maxByteLength: 24 })
+    const view = new DataView(resizable, 8, 8)
+    resizable.resize(4)
+    const out = binding.getBufferInfoOutputs(view)
+    assert.strictEqual(out.length, 0)
+    assert.notStrictEqual(out.data, 0)
+  }
+
+  const wrappedBuffer = binding.newBuffer()
+  const subarray = wrappedBuffer.subarray(0, 4)
+  const sibling = wrappedBuffer.subarray(0, 4)
+  binding.exerciseBufferWrap(wrappedBuffer, view => {
+    binding.exerciseBufferWrap(subarray, view => {
+      binding.getBufferInfoOutputs(view)
+      binding.exerciseBufferWrap(sibling, view => view, true)
+      return view
+    }, false)
+    return view
+  }, true)
+
   arrayBuffer = new ArrayBuffer(6)
   typedArray = new Uint8Array(arrayBuffer)
   dataView = new DataView(arrayBuffer)
@@ -193,17 +237,35 @@ module.exports = loadPromise.then(async binding => {
   assert.deepStrictEqual(binding.getMemoryDataAsArray(dataView), Array(6).fill(99))
 
   const wasmMemory = loadPromise.Module && loadPromise.Module.wasmMemory
-  if (wasmMemory && wasmMemory.buffer instanceof ArrayBuffer && !process.env.EMNAPI_TEST_4GB) {
-    const growOnePage = () => {
-      // Module.growMemory handles the index type of the memory
-      // (wasmMemory.grow(1) throws on i64-indexed MEMORY64 memories)
-      if (loadPromise.Module.growMemory) {
-        loadPromise.Module.growMemory(wasmMemory.buffer.byteLength + 65536)
-      } else {
-        wasmMemory.grow(1)
-      }
+  const growOnePage = () => {
+    // Module.growMemory handles i64-indexed MEMORY64 memories.
+    if (loadPromise.Module.growMemory) {
+      loadPromise.Module.growMemory(wasmMemory.buffer.byteLength + 65536)
+    } else {
+      wasmMemory.grow(1)
     }
-
+  }
+  if (wasmMemory && !process.env.EMNAPI_TEST_4GB) {
+    for (const withReferences of [true, false]) {
+      const source = binding.newBuffer()
+      const view = withReferences ? source : new Uint16Array(source.buffer, source.byteOffset, 2)
+      const offset = view.byteOffset
+      const length = view.byteLength
+      const oldBuffer = wasmMemory.buffer
+      const oldByteLength = oldBuffer.byteLength
+      const refreshed = binding.exerciseBufferWrap(view, original => {
+        growOnePage()
+        assert(wasmMemory.buffer.byteLength > oldByteLength)
+        assert.deepStrictEqual(binding.getBufferInfoOutputs(original), { length, data: offset })
+        return binding.syncMemory(false, original, -1)
+      }, withReferences)
+      if (wasmMemory.buffer !== oldBuffer) assert.notStrictEqual(refreshed, view)
+      assert.strictEqual(refreshed.buffer, wasmMemory.buffer)
+      assert.strictEqual(refreshed.byteOffset, offset)
+      assert.strictEqual(refreshed.byteLength, length)
+    }
+  }
+  if (wasmMemory && wasmMemory.buffer instanceof ArrayBuffer && !process.env.EMNAPI_TEST_4GB) {
     // Copying an external source bigger than the whole wasm memory into it must
     // grow (and detach) the non-shared memory inside the get-info call, before
     // the results are written back. The 4GB lane reserves 2GB before each test
@@ -346,6 +408,10 @@ module.exports = loadPromise.then(async binding => {
       assert.strictEqual(rTypedArray.byteOffset, BYTE_OFFSET)
       assert.strictEqual(rTypedArray.data, BYTE_OFFSET)
       assert.strictEqual(rTypedArray.arraybuffer, wasmMemory.buffer)
+      assert.deepStrictEqual(binding.getBufferInfoOutputs(crossTypedArray), {
+        length: LEN * Uint16Array.BYTES_PER_ELEMENT,
+        data: BYTE_OFFSET
+      })
 
       // the routed path (napi_is_dataview is realm-local -> false -> typed
       // array info) covers the tag-rule half
@@ -355,6 +421,10 @@ module.exports = loadPromise.then(async binding => {
       assert.strictEqual(rDataView.byteOffset, BYTE_OFFSET)
       assert.strictEqual(rDataView.data, BYTE_OFFSET)
       assert.strictEqual(rDataView.arraybuffer, wasmMemory.buffer)
+      assert.deepStrictEqual(binding.getBufferInfoOutputs(crossDataView), {
+        length: LEN,
+        data: BYTE_OFFSET
+      })
 
       // and napi_get_dataview_info itself must accept the cross-realm DataView
       // (unconditional entry, no realm-local instanceof guard)
