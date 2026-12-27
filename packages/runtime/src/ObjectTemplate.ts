@@ -414,14 +414,16 @@ export class ObjectTemplate extends Template {
     let instance: any
     if (this._callAsFunctionHandler) {
       const template = this
-      instance = function (this: any, ...args: any[]) {
+      instance = function (...args: any[]) {
         const scope = ctx.openScope()
         const callbackInfo = scope.callbackInfo
         callbackInfo.data = template._callAsFunctionHandler!.data
         callbackInfo.args = args
-        callbackInfo.thiz = this
-        callbackInfo.holder = this
+        // V8 uses the callable object as the receiver and, on construction, as the new target.
+        callbackInfo.thiz = instance
+        callbackInfo.holder = instance
         callbackInfo.fn = instance
+        callbackInfo.newTarget = new.target === undefined ? undefined : instance
         let ret: Ptr = 0
         try {
           ret = template._callAsFunctionHandler!.callbackWrap(
@@ -457,6 +459,7 @@ export class ObjectTemplate extends Template {
     if (this._constructorTemplate) {
       Object.setPrototypeOf(instance, this._constructorTemplate.getFunction().prototype)
     }
-    return this.applyToInstance(instance)
+    instance = this.applyToInstance(instance)
+    return instance
   }
 }

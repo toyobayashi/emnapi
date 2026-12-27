@@ -26,13 +26,14 @@ const callbackWrapper = (envObject: Env, callback: (env: Env) => napi_value) => 
   return (!napiValue) ? undefined : envObject.ctx.jsValueFromNapiValue(napiValue)!
 }
 
-const withScope = (envObject: Env, thiz: any, args: ArrayLike<any>, data: number | bigint, getFunction: () => Function, wrapper: (envObject: Env, callback: (env: Env) => napi_value) => any, callback: (env: Env) => napi_value) => {
+const withScope = (envObject: Env, thiz: any, args: ArrayLike<any>, data: number | bigint, fn: Function, newTarget: Function | undefined, wrapper: (envObject: Env, callback: (env: Env) => napi_value) => any, callback: (env: Env) => napi_value) => {
   const scope = envObject.ctx.openScope(envObject)
   const callbackInfo = scope.callbackInfo
   callbackInfo.data = data
   callbackInfo.args = args
   callbackInfo.thiz = thiz
-  callbackInfo.fn = getFunction
+  callbackInfo.fn = fn
+  callbackInfo.newTarget = newTarget
   try {
     return wrapper(envObject, callback)
   } catch (e) {
@@ -405,7 +406,7 @@ export class Context {
         const makeWrapper = this.features.makeDynamicFunction(
           `${prefix}withScope`, `${prefix}envObject`, `${prefix}data`, `${prefix}callbackWrapper`, `${prefix}callback`,
           `return function ${name}() {
-            return ${prefix}withScope(${prefix}envObject, this, arguments, ${prefix}data, ${name}, ${prefix}callbackWrapper, ${prefix}callback);
+            return ${prefix}withScope(${prefix}envObject, this, arguments, ${prefix}data, ${name}, new.target, ${prefix}callbackWrapper, ${prefix}callback);
           };`
         )
         return makeWrapper(withScope, envObject, data, callbackWrapper, callback) as Function
@@ -415,7 +416,7 @@ export class Context {
     }
 
     const makeStaticWrapper = () => function (this: any) {
-      return withScope(envObject, this, arguments, data, fn, callbackWrapper, callback)
+      return withScope(envObject, this, arguments, data, fn, new.target, callbackWrapper, callback)
     }
     const fn = makeStaticWrapper()
     if (name) {

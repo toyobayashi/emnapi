@@ -23,4 +23,15 @@ module.exports = p.then(binding => {
   assert.ok(binding.OrdinaryFunction())
   assert.ok(
     new binding.Constructor(binding.Constructor) instanceof binding.Constructor)
+
+  for (const readTarget of [binding.readTargetFunction, binding.readTargetClass]) {
+    class Derived extends readTarget {}
+    function Alternate () {}
+
+    assert.strictEqual(new readTarget().target, readTarget)
+    assert.strictEqual(new Derived().target, Derived)
+    assert.strictEqual(Reflect.construct(readTarget, [], Alternate).target, Alternate)
+    assert.strictEqual(readTarget().target, null)
+    assert.strictEqual(readTarget.call(Object.create(readTarget.prototype)).target, null)
+  }
 })

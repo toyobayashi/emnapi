@@ -8,6 +8,7 @@ export interface ICallbackInfo {
   data: void_p
   args: ArrayLike<any>
   fn: Function
+  newTarget?: Function
 }
 
 export class HandleScope extends Disposable {
@@ -37,7 +38,8 @@ export class HandleScope extends Disposable {
       holder: undefined,
       data: 0,
       args: undefined!,
-      fn: undefined!
+      fn: undefined!,
+      newTarget: undefined
     }
   }
 
@@ -64,6 +66,7 @@ export class HandleScope extends Disposable {
       this.callbackInfo.thiz = undefined
       this.callbackInfo.holder = undefined
       this.callbackInfo.fn = undefined!
+      this.callbackInfo.newTarget = undefined
     }
     if (this.start === this.end) return
     this.handleStore.erase(this.start, this.end, weak)

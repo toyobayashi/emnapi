@@ -14,11 +14,34 @@ module.exports = {
     const constructed = new binding.inspect()
     assert.strictEqual(constructed.construct, true)
     assert.strictEqual(constructed.newTarget, binding.inspect)
+    assert.strictEqual(constructed.fields, 1)
 
     const alternate = function Alternate () {}
     const reflected = Reflect.construct(binding.inspect, [], alternate)
-    assert.strictEqual(reflected.construct, false)
-    assert.strictEqual(reflected.newTarget, undefined)
+    assert.strictEqual(reflected.construct, true)
+    assert.strictEqual(reflected.newTarget, alternate)
+    assert.strictEqual(reflected.fields, 1)
+    assert.strictEqual(Object.getPrototypeOf(reflected.this), alternate.prototype)
+
+    const matchingReceiver = Object.create(binding.inspect.prototype)
+    const called = binding.inspect.call(matchingReceiver)
+    assert.strictEqual(called.this, matchingReceiver)
+    assert.strictEqual(called.construct, false)
+    assert.strictEqual(called.newTarget, undefined)
+    assert.strictEqual(called.fields, 0)
+
+    const { callable } = binding
+    const callableResult = Reflect.apply(callable, receiver, [])
+    assert.strictEqual(callableResult.this, callable)
+    assert.strictEqual(callableResult.construct, false)
+    assert.strictEqual(callableResult.newTarget, undefined)
+    assert.strictEqual(callableResult.data, 'callable-data')
+
+    for (const result of [new callable(), Reflect.construct(callable, [], alternate)]) {
+      assert.strictEqual(result.this, callable)
+      assert.strictEqual(result.construct, true)
+      assert.strictEqual(result.newTarget, callable)
+    }
 
     const thing = new binding.Thing()
     const child = Object.create(thing)
