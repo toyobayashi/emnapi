@@ -343,6 +343,21 @@ static napi_value GetAllPropertyNames(napi_env env, napi_callback_info info) {
   return return_value;
 }
 
+static napi_value GetPropertyNamesCoercionError(napi_env env,
+                                               napi_callback_info info) {
+  size_t argc = 1;
+  napi_value value, names, exception;
+  NODE_API_CALL(env, napi_get_cb_info(env, info, &argc, &value, NULL, NULL));
+  NODE_API_ASSERT(env, argc == 1, "Expected a value to coerce");
+
+  napi_status status = napi_get_all_property_names(
+      env, value, napi_key_own_only, napi_key_all_properties,
+      napi_key_keep_numbers, &names);
+  NODE_API_CALL(env, napi_get_and_clear_last_exception(env, &exception));
+  NODE_API_ASSERT(env, status == napi_object_expected, "Expected a ToObject failure");
+  return exception;
+}
+
 static napi_value GetPrototype(napi_env env, napi_callback_info info) {
   napi_value return_value, proto;
 
@@ -383,6 +398,8 @@ void init_test_null(napi_env env, napi_value exports) {
     DECLARE_NODE_API_PROPERTY("defineProperties", DefineProperties),
     DECLARE_NODE_API_PROPERTY("getPropertyNames", GetPropertyNames),
     DECLARE_NODE_API_PROPERTY("getAllPropertyNames", GetAllPropertyNames),
+    DECLARE_NODE_API_PROPERTY("getPropertyNamesCoercionError",
+                              GetPropertyNamesCoercionError),
     DECLARE_NODE_API_PROPERTY("getPrototype", GetPrototype),
   };
 
