@@ -3,7 +3,7 @@ import { SIZE_TYPE, from64, makeGetValue, makeSetValue } from 'emscripten:parse-
 import { $emnapiSetValueI64 as emnapiSetValueI64 } from '../util'
 import { emnapiString } from '../string'
 import { emnapiExternalMemory } from '../memory'
-import { $CHECK_ARG, $CHECK_ENV_NOT_IN_GC, $GET_RETURN_STATUS, $PREAMBLE, $RETURN_STATUS_IF_FALSE } from '../macro'
+import { $CHECK_ARG, $CHECK_ENV_NOT_IN_GC, $GET_RETURN_STATUS, $PREAMBLE } from '../macro'
 
 /**
  * @__sig ippp
@@ -199,16 +199,47 @@ export function napi_get_buffer_info (
 ): napi_status {
   const envObject: Env = $CHECK_ENV_NOT_IN_GC!(env)
   $CHECK_ARG!(envObject, buffer)
-  const jsValue = emnapiCtx.jsValueFromNapiValue(buffer)!
-  const Buffer = emnapiCtx.features.Buffer
-  const bool = (emnapiExternalMemory.intrinsics.isView(jsValue) || (typeof Buffer === 'function' && Buffer.isBuffer(jsValue)))
-  $RETURN_STATUS_IF_FALSE!(envObject, bool, napi_status.napi_invalid_arg)
-  // any-realm slot-based classification: the intrinsic @@toStringTag getter
-  // returns undefined exactly for DataViews among ArrayBuffer views
-  if (emnapiExternalMemory.intrinsics.typedArray.tag.call(jsValue) === undefined) {
-    return napi_get_dataview_info(env, buffer, length, data, 0, 0)
+  const jsValue = emnapiCtx.jsValueFromNapiValue(buffer)
+  const intrinsics = emnapiExternalMemory.intrinsics
+  if (!intrinsics.isView(jsValue)) {
+    return envObject.setLastError(napi_status.napi_invalid_arg)
   }
-  return napi_get_typedarray_info(env, buffer, 0, length, data, 0, 0)
+
+  let view = emnapiExternalMemory.getOrUpdateMemoryView(jsValue)
+  const isDataView = intrinsics.typedArray.tag.call(view) === undefined
+  let unavailable = false
+  if (isDataView && (data || length)) {
+    try {
+      intrinsics.dataView.byteLength.call(view)
+    } catch (_) {
+      // The JS getter throws for detached or out-of-bounds DataViews.
+      unavailable = true
+    }
+  }
+
+  if (data) {
+    from64('data')
+    let address: number
+    if (unavailable) {
+      // Node.js 26 uses a zero byte offset for an out-of-bounds view.
+      // A detached backing buffer has no address.
+      const backingBuffer = intrinsics.dataView.buffer.call(view)
+      address = emnapiExternalMemory.getArrayBufferPointer(backingBuffer, true).address
+    } else {
+      const pointer = emnapiExternalMemory.getViewPointer(view, true)
+      view = pointer.view
+      address = pointer.address
+    }
+    makeSetValue('data', 0, 'address', '*')
+  }
+  if (length) {
+    from64('length')
+    const byteLength = unavailable ? 0 : (isDataView
+      ? intrinsics.dataView.byteLength.call(view)
+      : intrinsics.typedArray.byteLength.call(view))
+    makeSetValue('length', 0, 'byteLength', SIZE_TYPE)
+  }
+  return envObject.clearLastError()
 }
 
 /**

@@ -1,4 +1,4 @@
-import type { Env } from './env'
+import type { Env, IReferenceBinding } from './env'
 import { Persistent } from './Persistent'
 import { RefTracker } from './RefTracker'
 import { Finalizer } from './Finalizer'
@@ -19,6 +19,7 @@ export class Reference extends RefTracker {
   private static weakCallback (ref: Reference): void {
     const persistent = ref.getPersistent()
     persistent.reset()
+    ref.clearWrapBinding()
     ref.invokeFinalizerFromGC()
   }
 
@@ -29,6 +30,7 @@ export class Reference extends RefTracker {
   private canBeWeak!: boolean
   private _refcount: number
   private _ownership: ReferenceOwnership
+  private _wrapBinding?: IReferenceBinding
 
   public static create (
     ctx: Context,
@@ -113,6 +115,17 @@ export class Reference extends RefTracker {
     return persistent.slot()
   }
 
+  public setWrapBinding (binding: IReferenceBinding): void {
+    this._wrapBinding = binding
+    binding.wrapped = this.id
+  }
+
+  public clearWrapBinding (): void {
+    const binding = this._wrapBinding
+    if (binding?.wrapped === this.id) binding.wrapped = 0
+    this._wrapBinding = undefined
+  }
+
   /** @virtual */
   public resetFinalizer (): void {}
 
@@ -152,6 +165,7 @@ export class Reference extends RefTracker {
   public override finalize (): void {
     const persistent = this.getPersistent()
     persistent.reset()
+    this.clearWrapBinding()
     const deleteMe = this._ownership === ReferenceOwnership.kRuntime
     this.unlink()
     this.callUserFinalizer()
@@ -162,6 +176,7 @@ export class Reference extends RefTracker {
 
   public override dispose (): void {
     if (this.id === 0) return
+    this.clearWrapBinding()
     this.unlink()
     this.ctx.isolate.removeRef(this.id)
     this.ctx.refStore.delete(this.id)

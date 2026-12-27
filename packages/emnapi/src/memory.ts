@@ -47,6 +47,7 @@ export const emnapiExternalMemory: {
     typedArray: {
       buffer: (this: any) => ArrayBufferLike
       byteOffset: (this: any) => number
+      byteLength: (this: any) => number
       length: (this: any) => number
       tag: (this: any) => string | undefined
     }
@@ -89,6 +90,8 @@ export const emnapiExternalMemory: {
   deleteBackingStore: (backingStore: Ptr) => void
   registerBackingStore: (buffer: ArrayBuffer, address: number, length: number) => void
   registerBufferAllocation: (buffer: ArrayBufferView, address: number, length: number) => void
+  registerMemoryView: (view: ArrayBufferView) => MemoryViewDescriptor
+  getMemoryViewDescriptor: (view: ArrayBufferView) => MemoryViewDescriptor | undefined
   getOrUpdateMemoryView: <T extends ArrayBufferView>(view: T) => T
   getArrayBufferPointer: (arrayBuffer: ArrayBufferLike, shouldCopy: boolean) => ArrayBufferPointer
   getViewPointer: <T extends ArrayBufferView>(view: T, shouldCopy: boolean) => ViewPointer<T>
@@ -145,6 +148,7 @@ export const emnapiExternalMemory: {
       typedArray: {
         buffer: Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), 'buffer')!.get!,
         byteOffset: Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), 'byteOffset')!.get!,
+        byteLength: Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), 'byteLength')!.get!,
         length: Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), 'length')!.get!,
         tag: Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag)!.get!
       },
@@ -513,7 +517,11 @@ export const emnapiExternalMemory: {
     return info
   },
 
-  getOrUpdateMemoryView: function<T extends ArrayBufferView> (view: T): T {
+  registerMemoryView: function (view: ArrayBufferView): MemoryViewDescriptor {
+    const table = emnapiExternalMemory.wasmMemoryViewTable
+    const existing = table.get(view)
+    if (existing !== undefined) return existing
+
     // classify and read the view state through the cached intrinsic
     // prototype getters only: own accessors on the instance could otherwise
     // run user JS that grows (and detaches) a non-shared memory in the
@@ -525,23 +533,32 @@ export const emnapiExternalMemory: {
     const intrinsics = emnapiExternalMemory.intrinsics
     const tag = intrinsics.typedArray.tag.call(view)
     const isDataView = tag === undefined
-    const buffer: ArrayBufferLike = isDataView ? intrinsics.dataView.buffer.call(view) : intrinsics.typedArray.buffer.call(view)
+    const descriptor: MemoryViewDescriptor = {
+      // Reconstruct typed arrays with their intrinsic constructor. Buffers
+      // created by the addon already have a descriptor with the Buffer constructor.
+      Ctor: isDataView ? DataView : intrinsics.ctors[tag]!,
+      address: isDataView ? intrinsics.dataView.byteOffset.call(view) : intrinsics.typedArray.byteOffset.call(view),
+      length: isDataView ? intrinsics.dataView.byteLength.call(view) : intrinsics.typedArray.length.call(view),
+      ownership: ReferenceOwnership.kUserland,
+      runtimeAllocated: 0
+    }
+    table.set(view, descriptor)
+    return descriptor
+  },
+
+  getMemoryViewDescriptor: function (view: ArrayBufferView): MemoryViewDescriptor | undefined {
+    const descriptor = emnapiExternalMemory.wasmMemoryViewTable.get(view)
+    if (descriptor !== undefined) return descriptor
+    if (emnapiExternalMemory.viewBuffer(view) === wasmMemory.buffer) {
+      return emnapiExternalMemory.registerMemoryView(view)
+    }
+    return undefined
+  },
+
+  getOrUpdateMemoryView: function<T extends ArrayBufferView> (view: T): T {
+    const buffer = emnapiExternalMemory.viewBuffer(view)
     if (buffer === wasmMemory.buffer) {
-      if (emnapiExternalMemory.wasmMemoryViewTable.get(view) === undefined) {
-        emnapiExternalMemory.wasmMemoryViewTable.set(view, {
-          // store the intrinsic element-type constructor keyed by the
-          // @@toStringTag slot (never view.constructor and never a
-          // user-definable Buffer @@hasInstance check): reconstruction after a
-          // memory growth must not run any user code, because it could grow
-          // again after the fresh buffer was captured as an argument. Buffers
-          // are tagged 'Uint8Array' and reconstruct as base Uint8Array views
-          Ctor: isDataView ? DataView : intrinsics.ctors[tag]!,
-          address: isDataView ? intrinsics.dataView.byteOffset.call(view) : intrinsics.typedArray.byteOffset.call(view),
-          length: isDataView ? intrinsics.dataView.byteLength.call(view) : intrinsics.typedArray.length.call(view),
-          ownership: ReferenceOwnership.kUserland,
-          runtimeAllocated: 0
-        })
-      }
+      emnapiExternalMemory.registerMemoryView(view)
       return view
     }
 

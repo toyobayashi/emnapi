@@ -134,10 +134,8 @@ export function emnapiGetHandle (js_object: napi_value): { status: napi_status; 
     return { status: napi_status.napi_invalid_arg }
   }
 
-  if (typeof emnapiExternalMemory !== 'undefined' && ArrayBuffer.isView(jsValue)) {
-    if (emnapiExternalMemory.wasmMemoryViewTable.has(jsValue)) {
-      jsValue = emnapiExternalMemory.wasmMemoryViewTable.get(jsValue)!
-    }
+  if (typeof emnapiExternalMemory !== 'undefined' && emnapiExternalMemory.intrinsics.isView(jsValue)) {
+    jsValue = emnapiExternalMemory.getMemoryViewDescriptor(jsValue) ?? jsValue
   }
 
   return { status: napi_status.napi_ok, value: jsValue }
@@ -161,12 +159,15 @@ export function emnapiWrap (env: napi_env, js_object: napi_value, native_object:
       return envObject.setLastError(handleResult.status)
     }
     const v = handleResult.value!
+    const binding = envObject.getObjectBinding(v)
 
-    if (envObject.getObjectBinding(v).wrapped !== 0) {
+    if (binding.wrapped !== 0) {
       return envObject.setLastError(napi_status.napi_invalid_arg)
     }
 
-    const id = emnapiCtx.napiValueFromJsValue(v)
+    // A returned napi_ref refers to the original JS object. Runtime-owned
+    // references keep the wrap alive across replacement WASM views.
+    const id = result ? js_object : emnapiCtx.napiValueFromJsValue(v)
     let reference: Reference
     if (result) {
       if (!finalize_cb) return envObject.setLastError(napi_status.napi_invalid_arg)
@@ -180,7 +181,7 @@ export function emnapiWrap (env: napi_env, js_object: napi_value, native_object:
       reference = emnapiCtx.createReferenceWithData(envObject, id, 0, ReferenceOwnership.kRuntime as any, native_object)
     }
 
-    envObject.getObjectBinding(v).wrapped = reference.id
+    reference.setWrapBinding(binding)
     return $GET_RETURN_STATUS!(envObject)
   })
 }
@@ -192,12 +193,11 @@ export function emnapiUnwrap (env: napi_env, js_object: napi_value, result: void
     if (action === UnwrapAction.KeepWrap) {
       if (!result) return envObject.setLastError(napi_status.napi_invalid_arg)
     }
-    const value = emnapiCtx.jsValueFromNapiValue(js_object)!
-    const type = typeof value
-    if (!((type === 'object' && value !== null) || type === 'function')) {
-      return envObject.setLastError(napi_status.napi_invalid_arg)
+    const handleResult = emnapiGetHandle(js_object)
+    if (handleResult.status !== napi_status.napi_ok) {
+      return envObject.setLastError(handleResult.status)
     }
-    const binding = envObject.getObjectBinding(value)
+    const binding = envObject.getObjectBinding(handleResult.value!)
     const referenceId = binding.wrapped
     const ref = emnapiCtx.getRef(referenceId)
     if (!ref) return envObject.setLastError(napi_status.napi_invalid_arg)
@@ -208,7 +208,7 @@ export function emnapiUnwrap (env: napi_env, js_object: napi_value, result: void
       makeSetValue('result', 0, 'data', '*')
     }
     if (action === UnwrapAction.RemoveWrap) {
-      binding.wrapped = 0
+      ref.clearWrapBinding()
       if ((ref.ownership() as unknown as ReferenceOwnership) === ReferenceOwnership.kUserland) {
         // When the wrap is been removed, the finalizer should be reset.
         ref.resetFinalizer()

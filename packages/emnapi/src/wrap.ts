@@ -188,7 +188,7 @@ export function napi_add_finalizer (env: napi_env, js_object: napi_value, finali
   if (handleResult.status !== napi_status.napi_ok) {
     return envObject.setLastError(handleResult.status)
   }
-  const id = emnapiCtx.napiValueFromJsValue(handleResult.value!)
+  const id = result ? js_object : emnapiCtx.napiValueFromJsValue(handleResult.value!)
 
   const ownership: ReferenceOwnership = !result ? ReferenceOwnership.kRuntime : ReferenceOwnership.kUserland
   from64('finalize_data')

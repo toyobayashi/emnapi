@@ -271,6 +271,68 @@ static napi_value getMemoryFirstByte(napi_env env, napi_callback_info info) {
   return returnValue;
 }
 
+static napi_value getBufferInfoOutputs(napi_env env, napi_callback_info info) {
+  size_t argc = 1;
+  napi_value view, result, value;
+  size_t length, length_only;
+  void* data;
+  NODE_API_CALL(env, napi_get_cb_info(env, info, &argc, &view, NULL, NULL));
+  NODE_API_ASSERT(env, argc == 1, "Expected an ArrayBufferView");
+  NODE_API_CALL(env, napi_get_buffer_info(env, view, NULL, &length_only));
+  NODE_API_CALL(env, napi_get_buffer_info(env, view, &data, &length));
+  NODE_API_ASSERT(env, length == length_only, "Buffer lengths differ");
+  NODE_API_CALL(env, napi_create_object(env, &result));
+  NODE_API_CALL(env, napi_create_double(env, (double)length, &value));
+  NODE_API_CALL(env, napi_set_named_property(env, result, "length", value));
+  NODE_API_CALL(env, napi_create_double(env, (double)(size_t)data, &value));
+  NODE_API_CALL(env, napi_set_named_property(env, result, "data", value));
+  return result;
+}
+
+static void noop_view_finalizer(napi_env env, void* data, void* hint) {}
+
+static napi_value exerciseBufferWrap(napi_env env, napi_callback_info info) {
+  static int native_object;
+  size_t argc = 3;
+  napi_value args[3], receiver, updated, referent;
+  napi_ref wrap_ref, finalizer_ref;
+  bool with_references, equal;
+  void* data;
+  NODE_API_CALL(env, napi_get_cb_info(env, info, &argc, args, &receiver, NULL));
+  NODE_API_ASSERT(env, argc == 3, "Expected a view, a callback, and a flag");
+  NODE_API_CALL(env, napi_get_value_bool(env, args[2], &with_references));
+  NODE_API_CALL(env, napi_wrap(env, args[0], &native_object,
+      with_references ? noop_view_finalizer : NULL, NULL,
+      with_references ? &wrap_ref : NULL));
+  if (with_references) {
+    NODE_API_CALL(env, napi_add_finalizer(
+        env, args[0], NULL, noop_view_finalizer, NULL, &finalizer_ref));
+  }
+
+  NODE_API_CALL(env, napi_call_function(env, receiver, args[1], 1, args, &updated));
+  NODE_API_ASSERT(env, napi_wrap(env, updated, &native_object, NULL, NULL,
+      NULL) == napi_invalid_arg, "Duplicate wrap should fail");
+  NODE_API_CALL(env, napi_unwrap(env, args[0], &data));
+  NODE_API_ASSERT(env, data == &native_object, "Original view lost its wrap");
+  NODE_API_CALL(env, napi_unwrap(env, updated, &data));
+  NODE_API_ASSERT(env, data == &native_object, "Updated view lost its wrap");
+  NODE_API_CALL(env, napi_remove_wrap(env, updated, &data));
+  NODE_API_ASSERT(env, data == &native_object, "Wrong data from remove_wrap");
+  NODE_API_ASSERT(env, napi_unwrap(env, args[0], &data) == napi_invalid_arg,
+      "Wrap was not removed from the original view");
+
+  if (with_references) {
+    napi_ref refs[] = { wrap_ref, finalizer_ref };
+    for (size_t i = 0; i < sizeof(refs) / sizeof(*refs); i++) {
+      NODE_API_CALL(env, napi_get_reference_value(env, refs[i], &referent));
+      NODE_API_CALL(env, napi_strict_equals(env, args[0], referent, &equal));
+      NODE_API_ASSERT(env, equal, "Reference must resolve to the original view");
+      NODE_API_CALL(env, napi_delete_reference(env, refs[i]));
+    }
+  }
+  return updated;
+}
+
 static napi_value getInfoOutputs(napi_env env, napi_callback_info info) {
   size_t argc = 2;
   napi_value args[2];
@@ -459,6 +521,8 @@ static napi_value Init(napi_env env, napi_value exports) {
     DECLARE_NODE_API_PROPERTY("invalidObjectAsBuffer", invalidObjectAsBuffer),
     DECLARE_NODE_API_PROPERTY("getMemoryDataAsArray", getMemoryDataAsArray),
     DECLARE_NODE_API_PROPERTY("getMemoryFirstByte", getMemoryFirstByte),
+    DECLARE_NODE_API_PROPERTY("getBufferInfoOutputs", getBufferInfoOutputs),
+    DECLARE_NODE_API_PROPERTY("exerciseBufferWrap", exerciseBufferWrap),
     DECLARE_NODE_API_PROPERTY("getInfoOutputs", getInfoOutputs),
     DECLARE_NODE_API_PROPERTY("getDataViewInfoOutputs", getDataViewInfoOutputs),
     DECLARE_NODE_API_PROPERTY("getArrayBufferInfoOutputs", getArrayBufferInfoOutputs),
