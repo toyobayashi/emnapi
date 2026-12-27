@@ -231,6 +231,25 @@ static napi_value GetOwnConfigurableNames(napi_env env,
   return output;
 }
 
+static napi_value GetOwnKeysKeepingNumbers(napi_env env,
+                                           napi_callback_info info) {
+  size_t argc = 2;
+  napi_value args[2], result;
+  bool skip_strings = false;
+  NODE_API_CALL(env, napi_get_cb_info(env, info, &argc, args, NULL, NULL));
+  NODE_API_ASSERT(env, argc >= 1, "Expected an object");
+  if (argc == 2) {
+    NODE_API_CALL(env, napi_get_value_bool(env, args[1], &skip_strings));
+  }
+
+  napi_key_filter filter = skip_strings ? napi_key_skip_strings
+                                       : napi_key_all_properties;
+  NODE_API_CALL(env, napi_get_all_property_names(env, args[0], napi_key_own_only,
+                                                 filter, napi_key_keep_numbers,
+                                                 &result));
+  return result;
+}
+
 static napi_value Set(napi_env env, napi_callback_info info) {
   size_t argc = 3;
   napi_value args[3];
@@ -808,6 +827,8 @@ napi_value Init(napi_env env, napi_value exports) {
                               GetEnumerableConfigurableNames),
     DECLARE_NODE_API_PROPERTY("GetOwnConfigurableNames",
                               GetOwnConfigurableNames),
+    DECLARE_NODE_API_PROPERTY("GetOwnKeysKeepingNumbers",
+                              GetOwnKeysKeepingNumbers),
     DECLARE_NODE_API_PROPERTY("Set", Set),
     DECLARE_NODE_API_PROPERTY("SetNamed", SetNamed),
     DECLARE_NODE_API_PROPERTY("Has", Has),

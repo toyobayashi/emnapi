@@ -326,6 +326,63 @@ module.exports = load('object').then(test_object => {
         fooSymbol])
   }
 
+  {
+    const symbol = Symbol('symbol key')
+    const object = {
+      '9007199254740993': true,
+      10: true,
+      '-0': true,
+      4294967295: true,
+      2: true,
+      '9007199254740992': true,
+      4294967294: true,
+      '01': true,
+      [symbol]: true
+    }
+
+    assert.deepStrictEqual(test_object.GetPropertyNames(object),
+      ['2', '10', '4294967294', '9007199254740993', '-0', '4294967295',
+        '9007199254740992', '01'])
+    assert.deepStrictEqual(test_object.GetOwnKeysKeepingNumbers(object),
+      [2, 10, 4294967294, '9007199254740993', '-0', '4294967295',
+        '9007199254740992', '01', symbol])
+    assert.deepStrictEqual(test_object.GetOwnKeysKeepingNumbers(object, true), [symbol])
+  }
+
+  {
+    const object = Object.create({ 0: 1, hidden: 2, inherited: 3 }, {
+      0: { value: 4 },
+      hidden: { value: 5 }
+    })
+    assert.deepStrictEqual(test_object.GetPropertyNames(object), ['inherited'])
+  }
+
+  {
+    const object = Object.create({ writeOnly: 1, inherited: 2 }, {
+      readOnly: {
+        get () { throw new Error('Key enumeration must not call the getter') },
+        enumerable: true
+      },
+      writeOnly: { set (value) {} },
+      readOnlyData: { value: 3, enumerable: true }
+    })
+    assert.deepStrictEqual(test_object.GetOwnWritableNames(object), ['readOnly', 'writeOnly'])
+    assert.deepStrictEqual(test_object.GetEnumerableWritableNames(object), ['readOnly', 'inherited'])
+  }
+
+  {
+    const target = Object.create({ inherited: 1, hidden: 2, reported: 3 }, {
+      hidden: { value: 4 },
+      own: { value: 5, enumerable: true }
+    })
+    const proxy = new Proxy(target, {
+      ownKeys () { return ['reported', 'hidden', 'own'] }
+    })
+
+    assert.deepStrictEqual(test_object.GetOwnKeysKeepingNumbers(proxy), ['reported', 'hidden', 'own'])
+    assert.deepStrictEqual(test_object.GetPropertyNames(proxy), ['own', 'inherited', 'reported'])
+  }
+
   // Verify that passing NULL to napi_set_property() results in the correct
   // error.
   assert.deepStrictEqual(test_object.TestSetProperty(), {

@@ -1,5 +1,5 @@
 import { emnapiCtx, emnapiEnv } from 'emnapi:shared'
-import { emnapiDefineProperty } from './internal'
+import { emnapiDefineProperty, emnapiGetPropertyNames, PropertyFilter, KeyCollectionMode, KeyConversionMode } from './internal'
 import { $PREAMBLE, $CHECK_ARG, $GET_RETURN_STATUS } from './macro'
 import { emnapiString } from './string'
 import { POINTER_SIZE, POINTER_WASM_TYPE, from64, makeGetValue, makeSetValue } from 'emscripten:parse-tools'
@@ -17,123 +17,60 @@ export function napi_get_all_property_names (
 
   return $PREAMBLE!(env, (envObject) => {
     $CHECK_ARG!(envObject, result)
+
+    // CHECK_TO_OBJECT
     $CHECK_ARG!(envObject, object)
-    const jsValue = emnapiCtx.jsValueFromNapiValue(object)!
+    const jsValue = emnapiCtx.jsValueFromNapiValue(object)
     if (jsValue == null) {
-      throw new TypeError('Cannot convert undefined or null to object')
-    }
-    const type = typeof jsValue
-    let obj: any
-    try {
-      obj = (type === 'object' && jsValue !== null) || type === 'function' ? jsValue : Object(jsValue)
-    } catch (_) {
+      envObject.lastException.resetTo(new TypeError('Cannot convert undefined or null to object'))
       return envObject.setLastError(napi_status.napi_object_expected)
     }
-    if (key_mode !== napi_key_collection_mode.napi_key_include_prototypes && key_mode !== napi_key_collection_mode.napi_key_own_only) {
-      return envObject.setLastError(napi_status.napi_invalid_arg)
+    const obj: object = Object(jsValue)
+
+    let filter = PropertyFilter.ALL_PROPERTIES
+    if (key_filter & napi_key_filter.napi_key_writable) {
+      filter |= PropertyFilter.ONLY_WRITABLE
     }
-    if (key_conversion !== napi_key_conversion.napi_key_keep_numbers && key_conversion !== napi_key_conversion.napi_key_numbers_to_strings) {
-      return envObject.setLastError(napi_status.napi_invalid_arg)
+    if (key_filter & napi_key_filter.napi_key_enumerable) {
+      filter |= PropertyFilter.ONLY_ENUMERABLE
+    }
+    if (key_filter & napi_key_filter.napi_key_configurable) {
+      filter |= PropertyFilter.ONLY_CONFIGURABLE
+    }
+    if (key_filter & napi_key_filter.napi_key_skip_strings) {
+      filter |= PropertyFilter.SKIP_STRINGS
+    }
+    if (key_filter & napi_key_filter.napi_key_skip_symbols) {
+      filter |= PropertyFilter.SKIP_SYMBOLS
     }
 
-    const props: Array<{ name: string | number | symbol; desc: PropertyDescriptor; own: boolean }> = []
-    let names: string[]
-    let symbols: symbol[]
-    let i: number
-    let own: boolean = true
-    const integerIndiceRegex = /^(0|[1-9][0-9]*)$/
-    do {
-      names = Object.getOwnPropertyNames(obj)
-      symbols = Object.getOwnPropertySymbols(obj)
-      for (i = 0; i < names.length; i++) {
-        props.push({
-          name: integerIndiceRegex.test(names[i]) ? Number(names[i]) : names[i],
-          desc: Object.getOwnPropertyDescriptor(obj, names[i])!,
-          own
-        })
-      }
-      for (i = 0; i < symbols.length; i++) {
-        props.push({
-          name: symbols[i],
-          desc: Object.getOwnPropertyDescriptor(obj, symbols[i])!,
-          own
-        })
-      }
-      if (key_mode === napi_key_collection_mode.napi_key_own_only) {
+    let collectionMode: KeyCollectionMode
+    switch (key_mode) {
+      case napi_key_collection_mode.napi_key_include_prototypes:
+        collectionMode = KeyCollectionMode.kIncludePrototypes
         break
-      }
-      obj = Object.getPrototypeOf(obj)
-      own = false
-    } while (obj)
-    const ret: PropertyKey[] = []
-    const addName = function (ret: PropertyKey[], name: PropertyKey, key_filter: number, conversion_mode: napi_key_conversion): void {
-      if (ret.indexOf(name) !== -1) return
-      if (conversion_mode === napi_key_conversion.napi_key_keep_numbers) {
-        ret.push(name)
-      } else if (conversion_mode === napi_key_conversion.napi_key_numbers_to_strings) {
-        const realName = typeof name === 'number' ? String(name) : name
-        if (typeof realName === 'string') {
-          if (!(key_filter & napi_key_filter.napi_key_skip_strings)) {
-            ret.push(realName)
-          }
-        } else {
-          ret.push(realName)
-        }
-      }
-    }
-    for (i = 0; i < props.length; i++) {
-      const prop = props[i]
-      const name = prop.name
-      const desc = prop.desc
-      if (key_filter === napi_key_filter.napi_key_all_properties) {
-        addName(ret, name, key_filter, key_conversion)
-      } else {
-        if (key_filter & napi_key_filter.napi_key_skip_strings && typeof name === 'string') {
-          continue
-        }
-        if (key_filter & napi_key_filter.napi_key_skip_symbols && typeof name === 'symbol') {
-          continue
-        }
-        let shouldAdd = true
-        switch (key_filter & 7) {
-          case napi_key_filter.napi_key_writable: {
-            shouldAdd = Boolean(desc.writable)
-            break
-          }
-          case napi_key_filter.napi_key_enumerable: {
-            shouldAdd = Boolean(desc.enumerable)
-            break
-          }
-          case (napi_key_filter.napi_key_writable | napi_key_filter.napi_key_enumerable): {
-            shouldAdd = Boolean(desc.writable && desc.enumerable)
-            break
-          }
-          case napi_key_filter.napi_key_configurable: {
-            shouldAdd = Boolean(desc.configurable)
-            break
-          }
-          case (napi_key_filter.napi_key_configurable | napi_key_filter.napi_key_writable): {
-            shouldAdd = Boolean(desc.configurable && desc.writable)
-            break
-          }
-          case (napi_key_filter.napi_key_configurable | napi_key_filter.napi_key_enumerable): {
-            shouldAdd = Boolean(desc.configurable && desc.enumerable)
-            break
-          }
-          case (napi_key_filter.napi_key_configurable | napi_key_filter.napi_key_enumerable | napi_key_filter.napi_key_writable): {
-            shouldAdd = Boolean(desc.configurable && desc.enumerable && desc.writable)
-            break
-          }
-        }
-        if (shouldAdd) {
-          addName(ret, name, key_filter, key_conversion)
-        }
-      }
+      case napi_key_collection_mode.napi_key_own_only:
+        collectionMode = KeyCollectionMode.kOwnOnly
+        break
+      default:
+        return envObject.setLastError(napi_status.napi_invalid_arg)
     }
 
+    let conversionMode: KeyConversionMode
+    switch (key_conversion) {
+      case napi_key_conversion.napi_key_keep_numbers:
+        conversionMode = KeyConversionMode.kKeepNumbers
+        break
+      case napi_key_conversion.napi_key_numbers_to_strings:
+        conversionMode = KeyConversionMode.kConvertToString
+        break
+      default:
+        return envObject.setLastError(napi_status.napi_invalid_arg)
+    }
+
+    const allPropertyNames = emnapiGetPropertyNames(obj, collectionMode, filter, conversionMode)
     from64('result')
-
-    value = emnapiCtx.napiValueFromJsValue(ret)
+    value = emnapiCtx.napiValueFromJsValue(allPropertyNames)
     makeSetValue('result', 0, 'value', '*')
     return $GET_RETURN_STATUS!(envObject)
   })

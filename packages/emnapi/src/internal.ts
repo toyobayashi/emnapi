@@ -6,6 +6,26 @@ import { emnapiString } from './string'
 import { emnapiExternalMemory } from './memory'
 import { $CHECK_ARG, $GET_RETURN_STATUS, $PREAMBLE } from './macro'
 
+// The V8 enums used by napi_get_all_property_names in Node's src/js_native_api_v8.cc.
+export const enum PropertyFilter {
+  ALL_PROPERTIES = 0,
+  ONLY_WRITABLE = 1,
+  ONLY_ENUMERABLE = 2,
+  ONLY_CONFIGURABLE = 4,
+  SKIP_STRINGS = 8,
+  SKIP_SYMBOLS = 16
+}
+
+export const enum KeyCollectionMode {
+  kOwnOnly,
+  kIncludePrototypes
+}
+
+export const enum KeyConversionMode {
+  kConvertToString,
+  kKeepNumbers
+}
+
 export function emnapiCreateFunction<F extends (...args: any[]) => any> (envObject: Env, utf8name: Pointer<const_char>, length: size_t, cb: napi_callback, data: void_p): F {
   from64('utf8name')
 
@@ -57,6 +77,54 @@ export function emnapiDefineProperty (envObject: Env, obj: object, propertyName:
     }
     Object.defineProperty(obj, propertyName, desc)
   }
+}
+
+// Implements the GetPropertyNames call with IndexFilter::kIncludeIndices.
+export function emnapiGetPropertyNames (obj: object, collectionMode: KeyCollectionMode, filter: PropertyFilter, conversionMode: KeyConversionMode): PropertyKey[] {
+  const writableOnly = filter & PropertyFilter.ONLY_WRITABLE
+  const enumerableOnly = filter & PropertyFilter.ONLY_ENUMERABLE
+  const configurableOnly = filter & PropertyFilter.ONLY_CONFIGURABLE
+  const checkAttributes = writableOnly || enumerableOnly || configurableOnly
+  const skipStrings = filter & PropertyFilter.SKIP_STRINGS
+  const skipSymbols = filter & PropertyFilter.SKIP_SYMBOLS
+  const keepNumbers = conversionMode === KeyConversionMode.kKeepNumbers
+  const seen = collectionMode === KeyCollectionMode.kIncludePrototypes
+    ? new Set<string | symbol>()
+    : undefined
+  const keys: PropertyKey[] = []
+
+  for (let current: object | null = obj; current !== null; current = Object.getPrototypeOf(current)) {
+    for (const key of Reflect.ownKeys(current)) {
+      const isString = typeof key === 'string'
+      if (isString ? skipStrings : skipSymbols) continue
+
+      // A Proxy's ownKeys trap can report keys that have no own descriptor.
+      const descriptor = checkAttributes ? Object.getOwnPropertyDescriptor(current, key) : undefined
+      if (checkAttributes && descriptor === undefined) continue
+
+      // An existing property shadows the inherited key even when its attributes exclude it.
+      if (seen?.has(key)) continue
+      seen?.add(key)
+
+      if (descriptor) {
+        if (enumerableOnly && !descriptor.enumerable) continue
+        if (configurableOnly && !descriptor.configurable) continue
+        // Accessors have no writable attribute and pass the writable filter.
+        if (writableOnly && Object.prototype.hasOwnProperty.call(descriptor, 'writable') && !descriptor.writable) continue
+      }
+
+      if (keepNumbers && isString) {
+        const index = Number(key)
+        if (index === (index >>> 0) && index !== 0xffffffff && String(index) === key) {
+          keys.push(index)
+          continue
+        }
+      }
+      keys.push(key)
+    }
+    if (!seen) break
+  }
+  return keys
 }
 
 export function emnapiGetHandle (js_object: napi_value): { status: napi_status; value?: any } {

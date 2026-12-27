@@ -54,4 +54,10 @@ module.exports = load('object').then(test_object => {
   assert.deepStrictEqual(testNull.getPropertyNames(), expectedForElement)
   assert.deepStrictEqual(testNull.getAllPropertyNames(), expectedForElement)
   assert.deepStrictEqual(testNull.getPrototype(), expectedForElement)
+
+  for (const value of [null, undefined]) {
+    const error = testNull.getPropertyNamesCoercionError(value)
+    assert.ok(error instanceof TypeError)
+    assert.strictEqual(error.message, 'Cannot convert undefined or null to object')
+  }
 })
