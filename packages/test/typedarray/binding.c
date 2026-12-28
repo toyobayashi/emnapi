@@ -270,6 +270,27 @@ static napi_value IsDetached(napi_env env, napi_callback_info info) {
   return result;
 }
 
+static napi_value IsDetachedWithPendingException(napi_env env, napi_callback_info info) {
+  size_t argc = 1;
+  napi_value arraybuffer;
+  NODE_API_CALL(env,
+      napi_get_cb_info(env, info, &argc, &arraybuffer, NULL, NULL));
+  NODE_API_CALL(env, napi_throw_error(env, NULL, "sentinel"));
+
+  bool detached;
+  napi_status status = napi_is_detached_arraybuffer(env, arraybuffer, &detached);
+  bool pending;
+  NODE_API_CALL(env, napi_is_exception_pending(env, &pending));
+  napi_value error;
+  NODE_API_CALL(env, napi_get_and_clear_last_exception(env, &error));
+  NODE_API_ASSERT(env, pending, "Expected the original exception");
+  NODE_API_ASSERT(env, status == napi_ok, "The query must succeed");
+
+  napi_value result;
+  NODE_API_CALL(env, napi_get_boolean(env, detached, &result));
+  return result;
+}
+
 EXTERN_C_START
 napi_value Init(napi_env env, napi_value exports) {
   napi_property_descriptor descriptors[] = {
@@ -279,6 +300,8 @@ napi_value Init(napi_env env, napi_value exports) {
     DECLARE_NODE_API_PROPERTY("CreateTypedArray", CreateTypedArray),
     DECLARE_NODE_API_PROPERTY("Detach", Detach),
     DECLARE_NODE_API_PROPERTY("IsDetached", IsDetached),
+    DECLARE_NODE_API_PROPERTY("IsDetachedWithPendingException",
+                              IsDetachedWithPendingException),
   };
 
   NODE_API_CALL(env, napi_define_properties(
