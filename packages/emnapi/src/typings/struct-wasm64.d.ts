@@ -1,5 +1,5 @@
 declare const enum NapiEnvOffset64 {
-  __size__ = 64,
+  __size__ = 72,
   vptr = 0,
   sentinel = 8,
   js_vtable = 16,

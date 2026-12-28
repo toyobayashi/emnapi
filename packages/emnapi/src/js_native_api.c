@@ -28,6 +28,7 @@ node_api_base_env__* node_api_base_env__cdtor(node_api_base_env__* self) {
 
 void node_api_base_env__ddtor(node_api_base_env__* self) {
   node_api_base_env__cdtor(self);
+  free(self->module_filename);
   free(self);
 }
 

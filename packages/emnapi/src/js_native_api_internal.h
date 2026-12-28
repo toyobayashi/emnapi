@@ -8,6 +8,7 @@ typedef struct node_api_base_env__ {
   EMNAPI_NAPI_ENV_FIELDS;
   uint32_t id;
   napi_extended_error_info last_error;
+  char* module_filename;
 } node_api_base_env__;
 
 #define EMNAPI_AS_NODE_API_BASE_ENV(env) \

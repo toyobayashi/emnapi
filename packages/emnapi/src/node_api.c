@@ -43,23 +43,23 @@ napi_status node_api_get_module_file_name(node_api_basic_env env,
   CHECK_ENV(env);
   CHECK_ARG(env, result);
 
-  static char* filename = NULL;
-  static const char* empty_string = "";
+  node_api_base_env__* base = EMNAPI_AS_NODE_API_BASE_ENV(env);
+  if (base->module_filename == NULL) {
+    int len = _emnapi_get_filename(env, NULL, 0);
+    if (len == 0) {
+      *result = "";
+      return napi_clear_last_error(env);
+    }
 
-  if (filename != NULL) {
-    free(filename);
-    filename = NULL;
-  }
-
-  int len = _emnapi_get_filename(env, NULL, 0);
-  if (len == 0) {
-    *result = empty_string;
-  } else {
-    filename = (char*) malloc(len + 1);
+    char* filename = (char*) malloc((size_t) len + 1);
+    if (filename == NULL) {
+      return napi_set_last_error(env, napi_generic_failure, 0, NULL);
+    }
     len = _emnapi_get_filename(env, filename, len + 1);
-    *(filename + len) = '\0';
-    *result = filename;
+    filename[len] = '\0';
+    base->module_filename = filename;
   }
+  *result = base->module_filename;
 
   return napi_clear_last_error(env);
 }
