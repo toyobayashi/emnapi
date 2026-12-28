@@ -383,6 +383,7 @@ module.exports = load('object').then(test_object => {
     assert.deepStrictEqual(test_object.GetPropertyNames(proxy), ['own', 'inherited', 'reported'])
   }
 
+
   assert.strictEqual(test_object.TestFreeze(1), 1)
   assert.strictEqual(test_object.TestSeal('abc'), 'abc')
   assert.throws(() => test_object.TestFreeze(null), TypeError)
@@ -395,6 +396,13 @@ module.exports = load('object').then(test_object => {
       assert.strictEqual(set(rejectsSet, 'x', 2), true)
     }
     assert.strictEqual(readOnly.x, 1)
+  }
+  
+  {
+    const proxy = new Proxy({ x: 1 }, {
+      getPrototypeOf () { throw new Error('An own-key lookup must not consult the prototype') }
+    })
+    assert.deepStrictEqual(test_object.GetOwnKeysKeepingNumbers(proxy), ['x'])
   }
 
   // Verify that passing NULL to napi_set_property() results in the correct
@@ -470,6 +478,13 @@ module.exports = load('object').then(test_object => {
     assert.strictEqual(objectWithProperties.name, 'Foo');
     assert.strictEqual(objectWithProperties.age, 42);
     assert.strictEqual(objectWithProperties.active, true);
+
+    const prototype = {}
+    const propertyValue = {}
+    const withProtoKey = test_object.TestCreateObjectWithProtoKey(prototype, propertyValue)
+    assert.strictEqual(Object.getPrototypeOf(withProtoKey), prototype)
+    assert.strictEqual(Object.hasOwn(withProtoKey, '__proto__'), true)
+    assert.strictEqual(withProtoKey.__proto__, propertyValue)
 
     const emptyObject = test_object.TestCreateObjectWithPropertiesEmpty();
     assert.strictEqual(typeof emptyObject, 'object');

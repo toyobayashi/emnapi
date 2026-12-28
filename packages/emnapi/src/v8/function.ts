@@ -68,7 +68,7 @@ export function _v8_function_call (fn: Ptr, ctx: Ptr, recv: Ptr, argc: number, a
       const argVal = makeGetValue('argv', 'i * ' + POINTER_SIZE, '*')
       argList[i] = emnapiCtx.jsValueFromNapiValue(argVal)!
     }
-    ret = func.apply(thisArg, argList)
+    ret = Function.prototype.apply.call(func, thisArg, argList)
   } catch (err) {
     emnapiCtx.isolate.throwException(err)
     return 1

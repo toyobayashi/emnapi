@@ -280,7 +280,7 @@ export function node_api_create_object_with_properties (
     ? emnapiCtx.jsValueFromNapiValue(prototype_or_null)
     : null
 
-  const properties: PropertyDescriptorMap = {}
+  const properties: PropertyDescriptorMap = Object.create(null)
 
   from64('property_names')
   from64('property_values')

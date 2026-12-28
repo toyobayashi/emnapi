@@ -50,6 +50,10 @@ NAN_METHOD(LooseEquals) {
   info.GetReturnValue().Set(New(Equals(info[0], info[1]).FromJust()));
 }
 
+NAN_METHOD(StrictEquals) {
+  info.GetReturnValue().Set(New(info[0]->StrictEquals(info[1])));
+}
+
 NAN_METHOD(SetPrototypeForTest) {
   info.GetReturnValue().Set(New(SetPrototype(
       To<Object>(info[0]).ToLocalChecked(),
@@ -75,6 +79,7 @@ NAN_MODULE_INIT(Init) {
   SetMethod(target, "inspectKeyKinds", InspectKeyKinds);
   SetMethod(target, "deleteKey", DeleteKey);
   SetMethod(target, "looseEquals", LooseEquals);
+  SetMethod(target, "strictEquals", StrictEquals);
   SetMethod(target, "setPrototypeForTest", SetPrototypeForTest);
   SetMethod(target, "callFunction", CallFunction);
   SetMethod(target, "callConstructor", CallConstructor);
