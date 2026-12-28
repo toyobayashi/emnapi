@@ -33,8 +33,9 @@ module.exports = {
     const child = {}
     assert.strictEqual(binding.setPrototypeForTest(child, proto), true)
     assert.strictEqual(child.inherited, 7)
-    assert.strictEqual(binding.callFunction(function (x) { return this.base + x },
-      { base: 4 }, 3), 7)
+    function add (x) { return this.base + x }
+    add.apply = () => 42
+    assert.strictEqual(binding.callFunction(add, { base: 4 }, 3), 7)
     const instance = binding.callConstructor(function Box (x) { this.x = x }, 11)
     assert.strictEqual(instance.x, 11)
 

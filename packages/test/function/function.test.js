@@ -10,6 +10,7 @@ module.exports = loadPromise.then(async test_function => {
   function func1 () {
     return 1
   }
+  func1.apply = () => 42
   assert.strictEqual(test_function.TestCall(func1), 1)
 
   function func2 () {
