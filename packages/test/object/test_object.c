@@ -740,6 +740,26 @@ CheckTypeTag(napi_env env, napi_callback_info info) {
   return js_result;
 }
 
+static napi_value WrapMarker(napi_env env, napi_callback_info info) {
+  size_t argc = 1;
+  napi_value object;
+  static int marker;
+  NODE_API_CALL(env, napi_get_cb_info(env, info, &argc, &object, NULL, NULL));
+  NODE_API_CALL(env, napi_wrap(env, object, &marker, NULL, NULL, NULL));
+  return NULL;
+}
+
+static napi_value UnwrapMarker(napi_env env, napi_callback_info info) {
+  size_t argc = 1;
+  napi_value object;
+  void* marker;
+  NODE_API_CALL(env, napi_get_cb_info(env, info, &argc, &object, NULL, NULL));
+  NODE_API_CALL(env, napi_unwrap(env, object, &marker));
+  napi_value result;
+  NODE_API_CALL(env, napi_get_boolean(env, marker != NULL, &result));
+  return result;
+}
+
 static napi_value TestCreateObjectWithProperties(napi_env env,
                                                  napi_callback_info info) {
   napi_value names[3];
@@ -864,6 +884,8 @@ napi_value Init(napi_env env, napi_value exports) {
     DECLARE_NODE_API_PROPERTY("TestGetProperty", TestGetProperty),
     DECLARE_NODE_API_PROPERTY("TestFreeze", TestFreeze),
     DECLARE_NODE_API_PROPERTY("TestSeal", TestSeal),
+    DECLARE_NODE_API_PROPERTY("WrapMarker", WrapMarker),
+    DECLARE_NODE_API_PROPERTY("UnwrapMarker", UnwrapMarker),
     DECLARE_NODE_API_PROPERTY("TestCreateObjectWithProperties",
                               TestCreateObjectWithProperties),
     DECLARE_NODE_API_PROPERTY("TestCreateObjectWithProtoKey",
