@@ -383,6 +383,21 @@ module.exports = load('object').then(test_object => {
     assert.deepStrictEqual(test_object.GetPropertyNames(proxy), ['own', 'inherited', 'reported'])
   }
 
+
+  assert.strictEqual(test_object.TestFreeze(1), 1)
+  assert.strictEqual(test_object.TestSeal('abc'), 'abc')
+  assert.throws(() => test_object.TestFreeze(null), TypeError)
+  assert.throws(() => test_object.TestSeal(undefined), TypeError)
+  {
+    const readOnly = Object.freeze({ x: 1 })
+    const rejectsSet = new Proxy({}, { set: () => false })
+    for (const set of [test_object.Set, test_object.SetNamed]) {
+      assert.strictEqual(set(readOnly, 'x', 2), true)
+      assert.strictEqual(set(rejectsSet, 'x', 2), true)
+    }
+    assert.strictEqual(readOnly.x, 1)
+  }
+  
   {
     const proxy = new Proxy({ x: 1 }, {
       getPrototypeOf () { throw new Error('An own-key lookup must not consult the prototype') }

@@ -1,6 +1,6 @@
 import { emnapiCtx, emnapiEnv } from 'emnapi:shared'
 import { emnapiDefineProperty, emnapiGetPropertyNames, PropertyFilter, KeyCollectionMode, KeyConversionMode } from './internal'
-import { $PREAMBLE, $CHECK_ARG, $GET_RETURN_STATUS } from './macro'
+import { $PREAMBLE, $CHECK_ARG, $GET_RETURN_STATUS, $CHECK_PROPERTY_OBJECT } from './macro'
 import { emnapiString } from './string'
 import { POINTER_SIZE, POINTER_WASM_TYPE, from64, makeGetValue, makeSetValue } from 'emscripten:parse-tools'
 
@@ -18,14 +18,8 @@ export function napi_get_all_property_names (
   return $PREAMBLE!(env, (envObject) => {
     $CHECK_ARG!(envObject, result)
 
-    // CHECK_TO_OBJECT
-    $CHECK_ARG!(envObject, object)
-    const jsValue = emnapiCtx.jsValueFromNapiValue(object)
-    if (jsValue == null) {
-      envObject.lastException.resetTo(new TypeError('Cannot convert undefined or null to object'))
-      return envObject.setLastError(napi_status.napi_object_expected)
-    }
-    const obj: object = Object(jsValue)
+    let obj: object
+    $CHECK_PROPERTY_OBJECT!(envObject, object, obj)
 
     let filter = PropertyFilter.ALL_PROPERTIES
     if (key_filter & napi_key_filter.napi_key_writable) {
@@ -93,13 +87,9 @@ export function napi_set_property (env: napi_env, object: napi_value, key: napi_
   return $PREAMBLE!(env, (envObject) => {
     $CHECK_ARG!(envObject, key)
     $CHECK_ARG!(envObject, value)
-    $CHECK_ARG!(envObject, object)
-    const jsValue = emnapiCtx.jsValueFromNapiValue(object)!
-    const type = typeof jsValue
-    if (!((type === 'object' && jsValue !== null) || type === 'function')) {
-      return envObject.setLastError(napi_status.napi_object_expected)
-    }
-    jsValue[emnapiCtx.jsValueFromNapiValue(key)!] = emnapiCtx.jsValueFromNapiValue(value)!
+    let jsValue: any
+    $CHECK_PROPERTY_OBJECT!(envObject, object, jsValue)
+    Reflect.set(jsValue, emnapiCtx.jsValueFromNapiValue(key)!, emnapiCtx.jsValueFromNapiValue(value)!)
     return $GET_RETURN_STATUS!(envObject)
   })
 }
@@ -111,18 +101,8 @@ export function napi_has_property (env: napi_env, object: napi_value, key: napi_
   return $PREAMBLE!(env, (envObject) => {
     $CHECK_ARG!(envObject, key)
     $CHECK_ARG!(envObject, result)
-    $CHECK_ARG!(envObject, object)
-    const jsValue = emnapiCtx.jsValueFromNapiValue(object)!
-    if (jsValue == null) {
-      throw new TypeError('Cannot convert undefined or null to object')
-    }
-    const type = typeof jsValue
     let v: any
-    try {
-      v = (type === 'object' && jsValue !== null) || type === 'function' ? jsValue : Object(jsValue)
-    } catch (_) {
-      return envObject.setLastError(napi_status.napi_object_expected)
-    }
+    $CHECK_PROPERTY_OBJECT!(envObject, object, v)
     from64('result')
     r = (emnapiCtx.jsValueFromNapiValue(key)! in v) ? 1 : 0
     makeSetValue('result', 0, 'r', 'i8')
@@ -137,18 +117,8 @@ export function napi_get_property (env: napi_env, object: napi_value, key: napi_
   return $PREAMBLE!(env, (envObject) => {
     $CHECK_ARG!(envObject, key)
     $CHECK_ARG!(envObject, result)
-    $CHECK_ARG!(envObject, object)
-    const jsValue = emnapiCtx.jsValueFromNapiValue(object)!
-    if (jsValue == null) {
-      throw new TypeError('Cannot convert undefined or null to object')
-    }
-    const type = typeof jsValue
     let v: any
-    try {
-      v = (type === 'object' && jsValue !== null) || type === 'function' ? jsValue : Object(jsValue)
-    } catch (_) {
-      return envObject.setLastError(napi_status.napi_object_expected)
-    }
+    $CHECK_PROPERTY_OBJECT!(envObject, object, v)
     from64('result')
 
     value = emnapiCtx.napiValueFromJsValue(v[emnapiCtx.jsValueFromNapiValue(key)!])
@@ -163,12 +133,8 @@ export function napi_delete_property (env: napi_env, object: napi_value, key: na
 
   return $PREAMBLE!(env, (envObject) => {
     $CHECK_ARG!(envObject, key)
-    $CHECK_ARG!(envObject, object)
-    const jsValue = emnapiCtx.jsValueFromNapiValue(object)!
-    const type = typeof jsValue
-    if (!((type === 'object' && jsValue !== null) || type === 'function')) {
-      return envObject.setLastError(napi_status.napi_object_expected)
-    }
+    let jsValue: any
+    $CHECK_PROPERTY_OBJECT!(envObject, object, jsValue)
     const propertyKey = emnapiCtx.jsValueFromNapiValue(key)!
     if (emnapiCtx.features.Reflect) {
       r = emnapiCtx.features.Reflect.deleteProperty(jsValue, propertyKey)
@@ -194,18 +160,8 @@ export function napi_has_own_property (env: napi_env, object: napi_value, key: n
   return $PREAMBLE!(env, (envObject) => {
     $CHECK_ARG!(envObject, key)
     $CHECK_ARG!(envObject, result)
-    $CHECK_ARG!(envObject, object)
-    const jsValue = emnapiCtx.jsValueFromNapiValue(object)!
-    if (jsValue == null) {
-      throw new TypeError('Cannot convert undefined or null to object')
-    }
-    const type = typeof jsValue
     let v: any
-    try {
-      v = ((type === 'object' && jsValue !== null) || type !== 'function') ? jsValue : Object(jsValue)
-    } catch (_) {
-      return envObject.setLastError(napi_status.napi_object_expected)
-    }
+    $CHECK_PROPERTY_OBJECT!(envObject, object, v)
     const prop = emnapiCtx.jsValueFromNapiValue(key)!
     if (typeof prop !== 'string' && typeof prop !== 'symbol') {
       return envObject.setLastError(napi_status.napi_name_expected)
@@ -221,17 +177,13 @@ export function napi_has_own_property (env: napi_env, object: napi_value, key: n
 export function napi_set_named_property (env: napi_env, object: napi_value, cname: const_char_p, value: napi_value): napi_status {
   return $PREAMBLE!(env, (envObject) => {
     $CHECK_ARG!(envObject, value)
-    $CHECK_ARG!(envObject, object)
-    const jsValue = emnapiCtx.jsValueFromNapiValue(object)!
-    const type = typeof jsValue
-    if (!(((type === 'object' && jsValue !== null) || type === 'function'))) {
-      return envObject.setLastError(napi_status.napi_object_expected)
-    }
+    let obj: any
+    $CHECK_PROPERTY_OBJECT!(envObject, object, obj)
     if (!cname) {
       return envObject.setLastError(napi_status.napi_invalid_arg)
     }
     from64('cname')
-    emnapiCtx.jsValueFromNapiValue(object)![emnapiString.UTF8ToString(cname as number, -1)] = emnapiCtx.jsValueFromNapiValue(value)!
+    Reflect.set(obj, emnapiString.UTF8ToString(cname as number, -1), emnapiCtx.jsValueFromNapiValue(value)!)
     return $GET_RETURN_STATUS!(envObject)
   })
 }
@@ -246,17 +198,8 @@ export function napi_has_named_property (env: napi_env, object: napi_value, utf8
     if (!utf8name) {
       return envObject.setLastError(napi_status.napi_invalid_arg)
     }
-    const jsValue = emnapiCtx.jsValueFromNapiValue(object)!
-    if (jsValue == null) {
-      throw new TypeError('Cannot convert undefined or null to object')
-    }
-    const type = typeof jsValue
     let v: any
-    try {
-      v = ((type === 'object' && jsValue !== null) || type === 'function') ? jsValue : Object(jsValue)
-    } catch (_) {
-      return envObject.setLastError(napi_status.napi_object_expected)
-    }
+    $CHECK_PROPERTY_OBJECT!(envObject, object, v)
     from64('utf8name')
     from64('result')
 
@@ -276,17 +219,8 @@ export function napi_get_named_property (env: napi_env, object: napi_value, utf8
     if (!utf8name) {
       return envObject.setLastError(napi_status.napi_invalid_arg)
     }
-    const jsValue = emnapiCtx.jsValueFromNapiValue(object)!
-    if (jsValue == null) {
-      throw new TypeError('Cannot convert undefined or null to object')
-    }
-    const type = typeof jsValue
     let v: any
-    try {
-      v = ((type === 'object' && jsValue !== null) || type === 'function') ? jsValue : Object(jsValue)
-    } catch (_) {
-      return envObject.setLastError(napi_status.napi_object_expected)
-    }
+    $CHECK_PROPERTY_OBJECT!(envObject, object, v)
     from64('utf8name')
     from64('result')
 
@@ -300,13 +234,9 @@ export function napi_get_named_property (env: napi_env, object: napi_value, utf8
 export function napi_set_element (env: napi_env, object: napi_value, index: uint32_t, value: napi_value): napi_status {
   return $PREAMBLE!(env, (envObject) => {
     $CHECK_ARG!(envObject, value)
-    $CHECK_ARG!(envObject, object)
-    const jsValue = emnapiCtx.jsValueFromNapiValue(object)!
-    const type = typeof jsValue
-    if (!(((type === 'object' && jsValue !== null) || type === 'function'))) {
-      return envObject.setLastError(napi_status.napi_object_expected)
-    }
-    jsValue[index >>> 0] = emnapiCtx.jsValueFromNapiValue(value)!
+    let jsValue: any
+    $CHECK_PROPERTY_OBJECT!(envObject, object, jsValue)
+    Reflect.set(jsValue, index >>> 0, emnapiCtx.jsValueFromNapiValue(value)!)
     return $GET_RETURN_STATUS!(envObject)
   })
 }
@@ -317,18 +247,8 @@ export function napi_has_element (env: napi_env, object: napi_value, index: uint
 
   return $PREAMBLE!(env, (envObject) => {
     $CHECK_ARG!(envObject, result)
-    $CHECK_ARG!(envObject, object)
-    const jsValue = emnapiCtx.jsValueFromNapiValue(object)!
-    if (jsValue == null) {
-      throw new TypeError('Cannot convert undefined or null to object')
-    }
     let v: any
-    const type = typeof jsValue
-    try {
-      v = ((type === 'object' && jsValue !== null) || type === 'function') ? jsValue : Object(jsValue)
-    } catch (_) {
-      return envObject.setLastError(napi_status.napi_object_expected)
-    }
+    $CHECK_PROPERTY_OBJECT!(envObject, object, v)
     from64('result')
     r = ((index >>> 0) in v) ? 1 : 0
     makeSetValue('result', 0, 'r', 'i8')
@@ -342,18 +262,8 @@ export function napi_get_element (env: napi_env, object: napi_value, index: uint
 
   return $PREAMBLE!(env, (envObject) => {
     $CHECK_ARG!(envObject, result)
-    $CHECK_ARG!(envObject, object)
-    const jsValue = emnapiCtx.jsValueFromNapiValue(object)!
-    if (jsValue == null) {
-      throw new TypeError('Cannot convert undefined or null to object')
-    }
-    const type = typeof jsValue
     let v: any
-    try {
-      v = ((type === 'object' && jsValue !== null) || type === 'function') ? jsValue : Object(jsValue)
-    } catch (_) {
-      return envObject.setLastError(napi_status.napi_object_expected)
-    }
+    $CHECK_PROPERTY_OBJECT!(envObject, object, v)
     from64('result')
 
     value = emnapiCtx.napiValueFromJsValue(v[index >>> 0])
@@ -367,12 +277,8 @@ export function napi_delete_element (env: napi_env, object: napi_value, index: u
   let r: boolean
 
   return $PREAMBLE!(env, (envObject) => {
-    $CHECK_ARG!(envObject, object)
-    const jsValue = emnapiCtx.jsValueFromNapiValue(object)!
-    const type = typeof jsValue
-    if (!(((type === 'object' && jsValue !== null) || type === 'function'))) {
-      return envObject.setLastError(napi_status.napi_object_expected)
-    }
+    let jsValue: any
+    $CHECK_PROPERTY_OBJECT!(envObject, object, jsValue)
     if (emnapiCtx.features.Reflect) {
       r = emnapiCtx.features.Reflect.deleteProperty(jsValue, index >>> 0)
     } else {
@@ -408,13 +314,8 @@ export function napi_define_properties (
     if (property_count > 0) {
       if (!properties) return envObject.setLastError(napi_status.napi_invalid_arg)
     }
-    if (!object) return envObject.setLastError(napi_status.napi_invalid_arg)
-    const maybeObject = emnapiCtx.jsValueFromNapiValue(object)!
-    const type = typeof maybeObject
-    if (!((type === 'object' && maybeObject !== null) || type === 'function')) {
-      return envObject.setLastError(napi_status.napi_object_expected)
-    }
-
+    let maybeObject: any
+    $CHECK_PROPERTY_OBJECT!(envObject, object, maybeObject)
     let propertyName: string | symbol
 
     for (let i = 0; i < property_count; i++) {
@@ -449,12 +350,8 @@ export function napi_define_properties (
 /** @__sig ipp */
 export function napi_object_freeze (env: napi_env, object: napi_value): napi_status {
   return $PREAMBLE!(env, (envObject) => {
-    if (!object) return envObject.setLastError(napi_status.napi_invalid_arg)
-    const maybeObject = emnapiCtx.jsValueFromNapiValue(object)!
-    const type = typeof maybeObject
-    if (!(((type === 'object' && maybeObject !== null) || type === 'function'))) {
-      return envObject.setLastError(napi_status.napi_object_expected)
-    }
+    let maybeObject: any
+    $CHECK_PROPERTY_OBJECT!(envObject, object, maybeObject)
     Object.freeze(maybeObject)
     return $GET_RETURN_STATUS!(envObject)
   })
@@ -463,12 +360,8 @@ export function napi_object_freeze (env: napi_env, object: napi_value): napi_sta
 /** @__sig ipp */
 export function napi_object_seal (env: napi_env, object: napi_value): napi_status {
   return $PREAMBLE!(env, (envObject) => {
-    if (!object) return envObject.setLastError(napi_status.napi_invalid_arg)
-    const maybeObject = emnapiCtx.jsValueFromNapiValue(object)!
-    const type = typeof maybeObject
-    if (!(((type === 'object' && maybeObject !== null) || type === 'function'))) {
-      return envObject.setLastError(napi_status.napi_object_expected)
-    }
+    let maybeObject: any
+    $CHECK_PROPERTY_OBJECT!(envObject, object, maybeObject)
     Object.seal(maybeObject)
     return $GET_RETURN_STATUS!(envObject)
   })
