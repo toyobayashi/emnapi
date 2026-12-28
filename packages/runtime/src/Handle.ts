@@ -72,7 +72,8 @@ export class HandleStore extends BaseArrayStore<any> {
             return ref.deref()
           }
           const value = this._values[id]
-          if (value instanceof WeakRef && this.isOutOfScope(id)) {
+          // Only retired slots can contain WeakRefs created by the handle store.
+          if (this.isOutOfScope(id) && value instanceof WeakRef) {
             return value.deref()
           }
           return value

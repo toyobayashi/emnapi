@@ -189,20 +189,18 @@ export abstract class Env extends Disposable {
     this.id = 0
   }
 
-  private readonly _bindingMap: WeakMap<object, IReferenceBinding> = new WeakMap()
-
   public initObjectBinding<S extends object> (value: S): IReferenceBinding {
     const binding: IReferenceBinding = {
       wrapped: 0,
       tag: null
     }
-    this._bindingMap.set(value, binding)
+    this.ctx.objectBindings.set(value, binding)
     return binding
   }
 
   public getObjectBinding<S extends object> (value: S): IReferenceBinding {
-    if (this._bindingMap.has(value)) {
-      return this._bindingMap.get(value)!
+    if (this.ctx.objectBindings.has(value)) {
+      return this.ctx.objectBindings.get(value)!
     }
     return this.initObjectBinding(value)
   }

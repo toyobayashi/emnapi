@@ -1,5 +1,5 @@
 import { convertInPlace, EscapableHandleScope, type HandleScope, type ICallbackInfo } from './HandleScope'
-import { Env, EnvNativeBridge, NodeEnv } from './env'
+import { Env, EnvNativeBridge, NodeEnv, type IReferenceBinding } from './env'
 import {
   version,
   NODE_API_SUPPORTED_VERSION_MAX,
@@ -230,6 +230,8 @@ export class Context {
 
   public readonly features: Features
   public readonly isolate: Isolate
+  /** @internal */
+  public readonly objectBindings = new WeakMap<object, IReferenceBinding>()
 
   public constructor (options?: ContextOptions) {
     this.isolate = new Isolate(options)
@@ -416,7 +418,8 @@ export class Context {
     }
 
     const makeStaticWrapper = () => function (this: any) {
-      return withScope(envObject, this, arguments, data, fn, new.target, callbackWrapper, callback)
+      const receiver = this == null ? envObject.ctx.features.getGlobalThis() : Object(this)
+      return withScope(envObject, receiver, arguments, data, fn, new.target, callbackWrapper, callback)
     }
     const fn = makeStaticWrapper()
     if (name) {

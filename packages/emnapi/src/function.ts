@@ -105,7 +105,7 @@ export function napi_call_function (
       const argVal = makeGetValue('argv', 'i * ' + POINTER_SIZE, '*')
       args.push(emnapiCtx.jsValueFromNapiValue(argVal)!)
     }
-    const ret = v8func.apply(v8recv, args)
+    const ret = Function.prototype.apply.call(v8func, v8recv, args)
     if (result) {
       // resolving v BEFORE the write matters: the store target is evaluated
       // before the RHS, so an RHS running user JS could otherwise write
