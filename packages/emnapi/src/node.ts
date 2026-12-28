@@ -112,7 +112,9 @@ export function _emnapi_async_init_js (async_resource: napi_value, async_resourc
   let resource: object | undefined
 
   if (async_resource) {
-    resource = Object(emnapiCtx.jsValueFromNapiValue(async_resource)!)
+    const value = emnapiCtx.jsValueFromNapiValue(async_resource)
+    if (value == null) return napi_status.napi_object_expected
+    resource = Object(value)
   }
 
   const name = emnapiCtx.jsValueFromNapiValue<string>(async_resource_name)!
@@ -181,7 +183,12 @@ export function napi_make_callback (env: napi_env, async_context: Pointer<int64_
       $CHECK_ARG!(envObject, argv)
     }
 
-    const v8recv = Object(emnapiCtx.jsValueFromNapiValue(recv)!)
+    const receiver = emnapiCtx.jsValueFromNapiValue(recv)
+    if (receiver == null) {
+      envObject.lastException.resetTo(new TypeError('Cannot convert undefined or null to object'))
+      return envObject.setLastError(napi_status.napi_object_expected)
+    }
+    const v8recv = Object(receiver)
     const v8func = emnapiCtx.jsValueFromNapiValue<any>(func)!
     if (typeof v8func !== 'function') {
       return envObject.setLastError(napi_status.napi_invalid_arg)
