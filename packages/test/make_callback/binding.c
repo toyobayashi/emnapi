@@ -30,8 +30,13 @@ static napi_value MakeCallback(napi_env env, napi_callback_info info) {
   NODE_API_CALL(env, napi_create_string_utf8(
       env, "test", NAPI_AUTO_LENGTH, &resource_name));
 
-  napi_async_context context;
-  NODE_API_CALL(env, napi_async_init(env, resource, resource_name, &context));
+  napi_valuetype resource_type;
+  NODE_API_CALL(env, napi_typeof(env, resource, &resource_type));
+
+  napi_async_context context = NULL;
+  if (resource_type != napi_undefined) {
+    NODE_API_CALL(env, napi_async_init(env, resource, resource_name, &context));
+  }
 
   napi_value result;
   if (func_type == napi_function) {
@@ -41,7 +46,9 @@ static napi_value MakeCallback(napi_env env, napi_callback_info info) {
     NODE_API_ASSERT(env, false, "Unexpected argument type");
   }
 
-  NODE_API_CALL(env, napi_async_destroy(env, context));
+  if (context != NULL) {
+    NODE_API_CALL(env, napi_async_destroy(env, context));
+  }
 
   return result;
 }
