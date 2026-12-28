@@ -204,7 +204,7 @@ export function napi_make_callback (env: napi_env, async_context: Pointer<int64_
       arr[i] = emnapiCtx.jsValueFromNapiValue(argVal)!
     }
     const ret = emnapiNodeBinding.napi.makeCallback(ctx, v8recv, v8func, arr)
-    if (ret.error) {
+    if (Object.prototype.hasOwnProperty.call(ret, 'error')) {
       throw ret.error
     }
 

@@ -88,4 +88,8 @@ module.exports = load('make_callback', { nodeBinding: require('@emnapi/node-bind
   }
 
   assert.strictEqual(makeCallback(resource, process, forward, endpoint), Object)
+
+  for (const error of [0, undefined, false, null, '']) {
+    assert.strictEqual(binding.captureCallbackException(() => { throw error }), error)
+  }
 })
