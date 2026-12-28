@@ -285,16 +285,12 @@ export function napi_detach_arraybuffer (env: napi_env, arraybuffer: napi_value)
 
 /** @__sig ippp */
 export function napi_is_detached_arraybuffer (env: napi_env, arraybuffer: napi_value, result: Pointer<bool>): napi_status {
-  return $PREAMBLE!(env, (envObject) => {
-    $CHECK_ARG!(envObject, arraybuffer)
-    $CHECK_ARG!(envObject, result)
-    const h = emnapiCtx.jsValueFromNapiValue(arraybuffer)!
-    from64('result')
-    if (emnapiExternalMemory.isArrayBuffer(h) && emnapiExternalMemory.isDetachedArrayBuffer(h)) {
-      makeSetValue('result', 0, '1', 'i8')
-      return $GET_RETURN_STATUS!(envObject)
-    }
-    makeSetValue('result', 0, '0', 'i8')
-    return $GET_RETURN_STATUS!(envObject)
-  })
+  const envObject: Env = $CHECK_ENV_NOT_IN_GC!(env)
+  $CHECK_ARG!(envObject, arraybuffer)
+  $CHECK_ARG!(envObject, result)
+  const h = emnapiCtx.jsValueFromNapiValue(arraybuffer)!
+  from64('result')
+  const detached = emnapiExternalMemory.isArrayBuffer(h) && emnapiExternalMemory.isDetachedArrayBuffer(h)
+  makeSetValue('result', 0, 'detached ? 1 : 0', 'i8')
+  return envObject.clearLastError()
 }
