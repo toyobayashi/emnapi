@@ -383,6 +383,13 @@ module.exports = load('object').then(test_object => {
     assert.deepStrictEqual(test_object.GetPropertyNames(proxy), ['own', 'inherited', 'reported'])
   }
 
+  {
+    const proxy = new Proxy({ x: 1 }, {
+      getPrototypeOf () { throw new Error('An own-key lookup must not consult the prototype') }
+    })
+    assert.deepStrictEqual(test_object.GetOwnKeysKeepingNumbers(proxy), ['x'])
+  }
+
   // Verify that passing NULL to napi_set_property() results in the correct
   // error.
   assert.deepStrictEqual(test_object.TestSetProperty(), {
