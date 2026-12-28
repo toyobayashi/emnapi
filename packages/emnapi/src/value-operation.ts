@@ -134,13 +134,25 @@ export function napi_instanceof (env: napi_env, object: napi_value, constructor:
     $CHECK_ARG!(envObject, constructor)
     from64('result')
     makeSetValue('result', 0, '0', 'i8')
-    const ctor = emnapiCtx.jsValueFromNapiValue(constructor)!
+    const ctor = emnapiCtx.jsValueFromNapiValue(constructor)
+    if (ctor == null) {
+      envObject.lastException.resetTo(new TypeError('Cannot convert undefined or null to object'))
+      return envObject.setLastError(napi_status.napi_object_expected)
+    }
     if (typeof ctor !== 'function') {
+      const error = Object.assign(new TypeError('Constructor must be a function'), {
+        code: 'ERR_NAPI_CONS_FUNCTION'
+      })
+      envObject.lastException.resetTo(error)
       return envObject.setLastError(napi_status.napi_function_expected)
     }
-    const val = emnapiCtx.jsValueFromNapiValue(object)!
-    const ret = val instanceof ctor
-    r = ret ? 1 : 0
+    const val = emnapiCtx.jsValueFromNapiValue(object)
+    try {
+      r = val instanceof ctor ? 1 : 0
+    } catch (err) {
+      envObject.lastException.resetTo(err)
+      return envObject.setLastError(napi_status.napi_generic_failure)
+    }
     makeSetValue('result', 0, 'r', 'i8')
     return $GET_RETURN_STATUS!(envObject)
   })
