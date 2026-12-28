@@ -29,6 +29,8 @@ module.exports = {
     assert.strictEqual(binding.deleteKey(value, 'own'), true)
     assert.strictEqual(Object.hasOwn(value, 'own'), false)
     assert.strictEqual(binding.looseEquals(1, '1'), true)
+    assert.strictEqual(binding.strictEquals(NaN, NaN), false)
+    assert.strictEqual(binding.strictEquals(0, -0), true)
 
     const child = {}
     assert.strictEqual(binding.setPrototypeForTest(child, proto), true)
