@@ -28,7 +28,8 @@ export function napi_create_array_with_length (env: napi_env, length: size_t, re
   $CHECK_ARG!(envObject, result)
   from64('length')
   from64('result')
-  length = length >>> 0
+  // V8 Array::New takes a signed int and clamps negative lengths to zero.
+  length = Math.max(0, length | 0)
 
   const value = emnapiCtx.napiValueFromJsValue(new Array(length))
   makeSetValue('result', 0, 'value', '*')
