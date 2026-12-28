@@ -90,7 +90,8 @@ export function napi_get_prototype (env: napi_env, value: napi_value, result: Po
     $CHECK_ARG!(envObject, result)
     const jsValue = emnapiCtx.jsValueFromNapiValue(value)!
     if (jsValue == null) {
-      throw new TypeError('Cannot convert undefined or null to object')
+      envObject.lastException.resetTo(new TypeError('Cannot convert undefined or null to object'))
+      return envObject.setLastError(napi_status.napi_object_expected)
     }
     const type = typeof jsValue
     let v: any
