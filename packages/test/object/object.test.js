@@ -451,6 +451,14 @@ module.exports = load('object').then(test_object => {
   }
 
   {
+    const refused = new Proxy({}, { setPrototypeOf: () => false })
+    assert.strictEqual(test_object.TestSetPrototypeStatus(refused, {}), 9)
+    const object = {}
+    assert.strictEqual(test_object.TestSetPrototypeStatus(object, 1), 0)
+    assert.strictEqual(Object.getPrototypeOf(object), Object.prototype)
+  }
+
+  {
     const objectWithProperties = test_object.TestCreateObjectWithProperties();
     assert.strictEqual(typeof objectWithProperties, 'object');
     assert.strictEqual(objectWithProperties.name, 'Foo');

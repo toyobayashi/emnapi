@@ -63,21 +63,20 @@ export function napi_get_arraybuffer_info (env: napi_env, arraybuffer: napi_valu
 export function node_api_set_prototype (env: napi_env, object: napi_value, value: napi_value): napi_status {
   return $PREAMBLE!(env, (envObject) => {
     $CHECK_ARG!(envObject, value)
-    const obj = emnapiCtx.jsValueFromNapiValue(object)!
+    $CHECK_ARG!(envObject, object)
+    const obj = emnapiCtx.jsValueFromNapiValue(object)
     if (obj == null) {
-      throw new TypeError('Cannot convert undefined or null to object')
-    }
-    const type = typeof obj
-    let v: any
-    try {
-      v = (type === 'object' && obj !== null) || type === 'function' ? obj : Object(obj)
-    } catch (_) {
+      envObject.lastException.resetTo(new TypeError('Cannot convert undefined or null to object'))
       return envObject.setLastError(napi_status.napi_object_expected)
     }
-    const val = emnapiCtx.jsValueFromNapiValue(value)!
-    Object.setPrototypeOf(v, val)
 
-    return $GET_RETURN_STATUS!(envObject)
+    const prototype = emnapiCtx.jsValueFromNapiValue(value)
+    if (prototype !== null && typeof prototype !== 'object' && typeof prototype !== 'function') {
+      return $GET_RETURN_STATUS!(envObject)
+    }
+    return Reflect.setPrototypeOf(Object(obj), prototype)
+      ? $GET_RETURN_STATUS!(envObject)
+      : envObject.setLastError(napi_status.napi_generic_failure)
   })
 }
 
