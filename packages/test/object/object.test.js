@@ -468,3 +468,14 @@ module.exports = load('object').then(test_object => {
     assert.strictEqual(typeof objectWithCustomPrototype.test, 'function');
   }
 })
+
+
+module.exports = module.exports.then(async () => {
+  const first = await load('object')
+  const second = await load('object')
+  const value = {}
+  first.WrapMarker(value)
+  assert.strictEqual(second.UnwrapMarker(value), true)
+  assert.throws(() => second.WrapMarker(value), /Invalid argument/)
+  assert.strictEqual(second.CheckTypeTag(2, first.TypeTaggedInstance(2)), true)
+})
