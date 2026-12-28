@@ -100,6 +100,7 @@ module.exports = load('typedarray').then(test_typedarray => {
   {
     const buffer = new ArrayBuffer(128)
     assert.ok(!test_typedarray.IsDetached(buffer))
+    assert.strictEqual(test_typedarray.IsDetachedWithPendingException(buffer), false)
   }
 
   {

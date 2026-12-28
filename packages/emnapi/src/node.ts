@@ -194,10 +194,13 @@ export function napi_make_callback (env: napi_env, async_context: Pointer<int64_
       return envObject.setLastError(napi_status.napi_invalid_arg)
     }
 
-    from64('async_context')
-    const low = makeGetValue('async_context', 0, 'i32')
-    const high = makeGetValue('async_context', 4, 'i32')
-    const ctx = BigInt((low as number) >>> 0) | (BigInt(high) << BigInt(32))
+    let ctx = BigInt(0)
+    if (async_context) {
+      from64('async_context')
+      const low = makeGetValue('async_context', 0, 'i32')
+      const high = makeGetValue('async_context', 4, 'i32')
+      ctx = BigInt((low as number) >>> 0) | (BigInt(high) << BigInt(32))
+    }
 
     from64('argv')
     from64('argc')
@@ -208,7 +211,7 @@ export function napi_make_callback (env: napi_env, async_context: Pointer<int64_
       arr[i] = emnapiCtx.jsValueFromNapiValue(argVal)!
     }
     const ret = emnapiNodeBinding.napi.makeCallback(ctx, v8recv, v8func, arr)
-    if (ret.error) {
+    if (Object.prototype.hasOwnProperty.call(ret, 'error')) {
       throw ret.error
     }
 

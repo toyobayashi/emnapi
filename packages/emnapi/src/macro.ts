@@ -60,3 +60,15 @@ export function $CHECK_NEW_STRING_ARGS (env: napi_env, str: const_char_p, length
 
 /** @macro */
 export const $GET_RETURN_STATUS = (envObject: Env): napi_status => (napi_status.napi_ok)
+
+/** @macro */
+export function $CHECK_PROPERTY_OBJECT (envObject: Env, handle: napi_value, output: any): any {
+  $CHECK_ARG!(envObject, handle)
+  // @ts-expect-error The caller supplies emnapiCtx.
+  const valueToBox = emnapiCtx.jsValueFromNapiValue(handle)
+  if (valueToBox == null) {
+    envObject.lastException.resetTo(new TypeError('Cannot convert undefined or null to object'))
+    return envObject.setLastError(napi_status.napi_object_expected)
+  }
+  output = Object(valueToBox)
+}
