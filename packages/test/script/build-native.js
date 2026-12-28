@@ -14,6 +14,8 @@ async function main () {
     await spawn(which('npx'), [
       'cmake-js',
       'rebuild',
+      '--runtime', 'node',
+      '--runtime-version', process.versions.node,
       ...(process.argv[2] === 'Release' ? [] : ['-D']),
       '-O',
       buildDir

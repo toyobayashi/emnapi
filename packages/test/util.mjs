@@ -1,6 +1,7 @@
 /* eslint-disable camelcase */
 import fs from 'fs'
 import { Worker } from 'worker_threads'
+import { fileURLToPath } from 'url'
 import { getDefaultContext } from '@emnapi/runtime'
 import { createInstanceProxy } from '@emnapi/wasi-threads'
 import { WASI } from './wasi.js'
@@ -42,7 +43,11 @@ function getDir () {
 }
 
 export function getEntry (targetName) {
-  return new URL(`${targetName}.${process.env.EMNAPI_TEST_NATIVE ? 'node' : (process.env.EMNAPI_TEST_WASI || process.env.EMNAPI_TEST_WASM32) ? 'wasm' : 'js'}`, getDir())
+  let url = new URL(`${targetName}.${process.env.EMNAPI_TEST_NATIVE ? 'node' : (process.env.EMNAPI_TEST_WASI || process.env.EMNAPI_TEST_WASM32) ? 'wasm' : 'js'}`, getDir())
+  if (process.env.EMNAPI_TEST_NATIVE) {
+    url = fileURLToPath(url) // convert URL to path for Node native addon
+  }
+  return url
 }
 
 const RUNTIME_UV_THREADPOOL_SIZE = ('UV_THREADPOOL_SIZE' in process.env) ? Number(process.env.UV_THREADPOOL_SIZE) : 4
@@ -91,7 +96,9 @@ export function loadPath (request, options) {
     }
 
     if (process.env.EMNAPI_TEST_NATIVE) {
-      return import(/* @vite-ignore */ request)
+      return import('node:module').then(({ createRequire }) => {
+        return createRequire(import.meta.url)(request)
+      })
     }
 
     if (process.env.EMNAPI_TEST_WASI) {

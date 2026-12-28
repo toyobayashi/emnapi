@@ -46,7 +46,7 @@ module.exports = loadPromise.then(test_dataview => {
     }, RangeError)
   }
 
-  {
+  if (loadPromise.Module && loadPromise.Module.wasmMemory) {
     const binding = test_dataview
     const wasmMemory = loadPromise.Module.wasmMemory
     const before = wasmMemory.buffer

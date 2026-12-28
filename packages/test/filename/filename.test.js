@@ -1,7 +1,11 @@
 'use strict'
 const assert = require('assert')
-const { load } = require('../util.mjs')
+const { pathToFileURL } = require('url')
+const { getEntry, load } = require('../util.mjs')
 
 module.exports = load('filename', { filename: __filename }).then(binding => {
-  assert.strictEqual(binding.filename(), __filename)
+  const expected = process.env.EMNAPI_TEST_NATIVE
+    ? pathToFileURL(getEntry('filename')).href
+    : __filename
+  assert.strictEqual(binding.filename(), expected)
 })

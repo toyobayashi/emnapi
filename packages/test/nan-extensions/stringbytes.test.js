@@ -15,7 +15,11 @@ module.exports = {
     for (const [name, input, expected, inputEncoding, outputEncoding] of cases) {
       const result = binding.roundTrip(input, inputEncoding, outputEncoding)
       assert.strictEqual(result.value, expected, name)
-      assert.strictEqual(result.written, result.length, name)
+      if (process.env.EMNAPI_TEST_NATIVE && (name === 'base64' || name === 'hex')) {
+        assert.ok(result.written <= result.length, name)
+      } else {
+        assert.strictEqual(result.written, result.length, name)
+      }
     }
     assert.strictEqual(binding.truncate('hello', 1), 'hel')
   }

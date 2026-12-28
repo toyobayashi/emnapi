@@ -16,7 +16,9 @@ NAN_METHOD(Inspect) {
   Local<Object> object = To<Object>(info[0]).ToLocalChecked();
   Local<String> key = New("inherited").ToLocalChecked();
   Local<Object> result = New<Object>();
-  Nan::Set(result, New("has").ToLocalChecked(), New(Has(object, key).FromJust())).Check();
+  bool has;
+  if (!Has(object, key).To(&has)) return;
+  Nan::Set(result, New("has").ToLocalChecked(), New(has)).Check();
   Nan::Set(result, New("own").ToLocalChecked(),
       New(HasOwnProperty(object, key).FromJust())).Check();
   Nan::Set(result, New("attributes").ToLocalChecked(),
