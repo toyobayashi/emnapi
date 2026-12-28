@@ -4,6 +4,34 @@
 #define MAX_ARGUMENTS 10
 #define RESERVED_ARGS 3
 
+static napi_value CaptureCallbackException(napi_env env, napi_callback_info info) {
+  size_t argc = 1;
+  napi_value callback;
+  NODE_API_CALL(env, napi_get_cb_info(env, info, &argc, &callback, NULL, NULL));
+
+  napi_value resource_name;
+  napi_value receiver;
+  napi_async_context context;
+  NODE_API_CALL(env, napi_create_string_utf8(
+      env, "test", NAPI_AUTO_LENGTH, &resource_name));
+  NODE_API_CALL(env, napi_get_global(env, &receiver));
+  NODE_API_CALL(env, napi_async_init(env, NULL, resource_name, &context));
+
+  napi_status status = napi_make_callback(
+      env, context, receiver, callback, 0, NULL, NULL);
+  NODE_API_CALL(env, napi_async_destroy(env, context));
+  NODE_API_ASSERT(env, status == napi_pending_exception,
+                  "Expected pending exception status");
+
+  bool pending;
+  NODE_API_CALL(env, napi_is_exception_pending(env, &pending));
+  NODE_API_ASSERT(env, pending, "Expected a pending exception");
+
+  napi_value error;
+  NODE_API_CALL(env, napi_get_and_clear_last_exception(env, &error));
+  return error;
+}
+
 static napi_value MakeCallback(napi_env env, napi_callback_info info) {
   size_t argc = MAX_ARGUMENTS;
   size_t n;
@@ -48,6 +76,9 @@ static napi_value MakeCallback(napi_env env, napi_callback_info info) {
 
 static
 napi_value Init(napi_env env, napi_value exports) {
+  napi_property_descriptor capture =
+      DECLARE_NODE_API_PROPERTY("captureCallbackException", CaptureCallbackException);
+  NODE_API_CALL(env, napi_define_properties(env, exports, 1, &capture));
   napi_value fn;
   NODE_API_CALL(env, napi_create_function(
       // NOLINTNEXTLINE (readability/null_usage)
