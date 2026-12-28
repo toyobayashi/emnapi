@@ -602,12 +602,10 @@ napi_status
 napi_unref_threadsafe_function(node_api_basic_env env, napi_threadsafe_function func) {
 #if EMNAPI_HAVE_THREADS
   CHECK_NOT_NULL(func);
-  if (func->async_ref > 0) {
-    func->async_ref--;
-    if (func->async_ref == 0) {
-      EMNAPI_KEEPALIVE_POP();
-      _emnapi_ctx_decrease_waiting_request_counter();
-    }
+  if (func->async_ref) {
+    func->async_ref = 0;
+    EMNAPI_KEEPALIVE_POP();
+    _emnapi_ctx_decrease_waiting_request_counter();
   }
   return napi_ok;
 #else
@@ -620,10 +618,10 @@ napi_ref_threadsafe_function(node_api_basic_env env, napi_threadsafe_function fu
 #if EMNAPI_HAVE_THREADS
   CHECK_NOT_NULL(func);
   if (!func->async_ref) {
+    func->async_ref = 1;
     EMNAPI_KEEPALIVE_PUSH();
     _emnapi_ctx_increase_waiting_request_counter();
   }
-  func->async_ref++;
   return napi_ok;
 #else
   return napi_generic_failure;
