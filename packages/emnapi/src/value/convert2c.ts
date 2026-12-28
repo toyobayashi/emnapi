@@ -311,11 +311,12 @@ export function napi_get_date_value (env: napi_env, value: napi_value, result: P
     $CHECK_ARG!(envObject, value)
     $CHECK_ARG!(envObject, result)
     const jsValue = emnapiCtx.jsValueFromNapiValue(value)!
-    if (!(jsValue instanceof Date)) {
+    try {
+      v = Date.prototype.getTime.call(jsValue)
+    } catch (_) {
       return envObject.setLastError(napi_status.napi_date_expected)
     }
     from64('result')
-    v = (jsValue as Date).valueOf()
     makeSetValue('result', 0, 'v', 'double')
     return $GET_RETURN_STATUS!(envObject)
   })
