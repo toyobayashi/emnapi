@@ -400,18 +400,24 @@ export class Context {
       return napiCallback(envObject.address, envObject.ctx.getCurrentScope()!.id)
     }
 
-    // A function called "arguments" cannot refer to itself by name inside its body.
-    if (dynamicExecution && this.features.makeDynamicFunction && name !== 'arguments' && /^[_$a-zA-Z][_$a-zA-Z0-9]*$/.test(name)) {
+    if (dynamicExecution && this.features.makeDynamicFunction) {
+      // Use a safe source identifier for names that are not valid bindings.
+      // Set the public name separately, including the empty string.
+      const sourceName = name !== 'arguments' && /^[_$a-zA-Z][_$a-zA-Z0-9]*$/.test(name)
+        ? name
+        : 'emnapiCallback'
       // Give the factory parameters a different first character from the function name.
-      const prefix = name.startsWith('$') ? '_' : '$'
+      const prefix = sourceName.startsWith('$') ? '_' : '$'
       try {
         const makeWrapper = this.features.makeDynamicFunction(
           `${prefix}withScope`, `${prefix}envObject`, `${prefix}data`, `${prefix}callbackWrapper`, `${prefix}callback`,
-          `return function ${name}() {
-            return ${prefix}withScope(${prefix}envObject, this, arguments, ${prefix}data, ${name}, new.target, ${prefix}callbackWrapper, ${prefix}callback);
+          `return function ${sourceName}() {
+            return ${prefix}withScope(${prefix}envObject, this, arguments, ${prefix}data, ${sourceName}, new.target, ${prefix}callbackWrapper, ${prefix}callback);
           };`
         )
-        return makeWrapper(withScope, envObject, data, callbackWrapper, callback) as Function
+        const fn = makeWrapper(withScope, envObject, data, callbackWrapper, callback) as Function
+        if (sourceName !== name) this.features.setFunctionName?.(fn, name)
+        return fn
       } catch (_) {
         // Fall back to a static wrapper when dynamic function creation fails.
       }
