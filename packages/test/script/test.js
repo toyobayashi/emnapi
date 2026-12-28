@@ -170,6 +170,9 @@ function test (f, threadId, onOutput) {
     if (f.includes('async_context')) {
       additionalFlags.push('--gc-interval=100', '--gc-global')
     }
+    if (f === 'sharedarraybuffer/sharedarraybuffer.test.js') {
+      additionalFlags.push('--no-concurrent-array-buffer-sweeping')
+    }
     if (f.endsWith('ref_finalizer.test.js')) {
       additionalFlags.push('--force-node-api-uncaught-exceptions-policy')
     }
