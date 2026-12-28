@@ -151,11 +151,11 @@ export function napi_create_external_arraybuffer (
       throw emnapiCtx.createNotSupportWeakRefError('napi_create_external_arraybuffer', 'Parameter "finalize_cb" must be 0(NULL)')
     }
     const arrayBuffer = new ArrayBuffer(byte_length)
-    if (byte_length === 0) {
+    if (!external_data) {
       try {
         emnapiExternalMemory.detachArrayBuffer(arrayBuffer, true)
       } catch (_) {}
-    } else {
+    } else if (byte_length !== 0) {
       const u8arr = new Uint8Array(arrayBuffer)
       u8arr.set(emnapiExternalMemory.getHEAPU8().subarray(external_data as number, external_data as number + byte_length))
       emnapiExternalMemory.table.set(arrayBuffer, {

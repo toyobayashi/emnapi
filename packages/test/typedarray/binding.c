@@ -150,6 +150,14 @@ static napi_value External(napi_env env, napi_callback_info info) {
 }
 
 
+static napi_value EmptyExternalArrayBuffer(napi_env env, napi_callback_info info) {
+  static unsigned char data;
+  napi_value arraybuffer;
+  NODE_API_CALL(env,
+      napi_create_external_arraybuffer(env, &data, 0, NULL, NULL, &arraybuffer));
+  return arraybuffer;
+}
+
 static napi_value NullArrayBuffer(napi_env env, napi_callback_info info) {
   static void* data = NULL;
   napi_value arraybuffer;
@@ -276,6 +284,7 @@ napi_value Init(napi_env env, napi_value exports) {
     DECLARE_NODE_API_PROPERTY("Multiply", Multiply),
     DECLARE_NODE_API_PROPERTY("External", External),
     DECLARE_NODE_API_PROPERTY("NullArrayBuffer", NullArrayBuffer),
+    DECLARE_NODE_API_PROPERTY("EmptyExternalArrayBuffer", EmptyExternalArrayBuffer),
     DECLARE_NODE_API_PROPERTY("CreateTypedArray", CreateTypedArray),
     DECLARE_NODE_API_PROPERTY("Detach", Detach),
     DECLARE_NODE_API_PROPERTY("IsDetached", IsDetached),

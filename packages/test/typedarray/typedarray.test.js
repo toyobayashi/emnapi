@@ -103,6 +103,12 @@ module.exports = load('typedarray').then(test_typedarray => {
   }
 
   {
+    const buffer = test_typedarray.EmptyExternalArrayBuffer()
+    assert.strictEqual(test_typedarray.IsDetached(buffer), false)
+    assert.strictEqual(new Uint8Array(buffer).length, 0)
+  }
+
+  {
     const isNode = typeof process === 'object' && process !== null && typeof process.versions?.node === 'string' && typeof globalThis.__EMNAPI_BROWSER_ENV__ === 'undefined'
     let messagePortsCreated = 0
     let hook
