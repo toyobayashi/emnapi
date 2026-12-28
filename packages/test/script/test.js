@@ -50,7 +50,7 @@ const pthread = [
   'sharedarraybuffer/sharedarraybuffer_mt.test.js',
 ]
 
-if (!require('fs').existsSync(path.join(__dirname, '../../emnapi/include/node/v8.h'))) {
+if (!process.env.EMNAPI_TEST_NATIVE && !require('fs').existsSync(path.join(__dirname, '../../emnapi/include/node/v8.h'))) {
   console.log('v8 headers not found, skipping v8_hello_world tests')
   ignore.push('v8_hello_world/**/*')
   ignore.push('v8_array_buffer/**/*')
@@ -61,10 +61,16 @@ if (!require('fs').existsSync(path.join(__dirname, '../../emnapi/include/node/v8
 if (process.env.EMNAPI_TEST_NATIVE) {
   ignore = [...new Set([
     ...ignore,
-    'filename/**/*',
     'sqlite/**/*',
-    'objwrap/objwrapref.test.js',
-    '**/{emnapitest,node-addon-api}/**/*'
+    'sharedarraybuffer/sharedarraybuffer_mt.test.js',
+    // These fixtures exercise emnapi-only memory and teardown APIs.
+    'emnapitest/**/*',
+    'tsfn_shutdown/reentrant_release.test.js',
+    // Node rejects JavaScript execution during V8's first weak callback.
+    'nan/weak.test.js',
+    'nan/weak2.test.js',
+    // Some Node versions crash while loading an unsupported Node-API version.
+    'module_version_mismatch/**/*'
   ])]
 } else if (!process.env.EMNAPI_TEST_WASI_THREADS && (process.env.EMNAPI_TEST_WASI || process.env.EMNAPI_TEST_WASM32)) {
   ignore = [...new Set([
@@ -163,6 +169,9 @@ function test (f, threadId, onOutput) {
     const additionalFlags = []
     if (f.includes('async_context')) {
       additionalFlags.push('--gc-interval=100', '--gc-global')
+    }
+    if (f === 'sharedarraybuffer/sharedarraybuffer.test.js') {
+      additionalFlags.push('--no-concurrent-array-buffer-sweeping')
     }
     if (f.endsWith('ref_finalizer.test.js')) {
       additionalFlags.push('--force-node-api-uncaught-exceptions-policy')

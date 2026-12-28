@@ -1,5 +1,6 @@
 /* eslint-disable camelcase */
 'use strict'
+// Flags: --expose-gc --no-concurrent-array-buffer-sweeping
 const assert = require('assert')
 const util = require('util')
 const tick = util.promisify(require('../tick'))
@@ -89,6 +90,8 @@ module.exports = loadPromise.then(async (test_sharedarraybuffer) => {
     }, { name: 'Error', message: 'Invalid argument' })
   }
 
+  // Node's test_buffer uses synchronous array-buffer sweeping for this test.
+  // The time at which the backing store is reclaimed is otherwise indeterminate.
   // Test node_api_create_external_sharedarraybuffer
   {
     let sab = test_sharedarraybuffer.newExternalSharedArrayBuffer()

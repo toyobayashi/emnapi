@@ -11,7 +11,7 @@ static napi_value Init(napi_env env, napi_value exports) {
       env, napi_create_string_utf8(env, "value", NAPI_AUTO_LENGTH, &value));
   NODE_API_CALL(env, napi_set_named_property(env, new_exports, "key", value));
   NODE_API_CALL(env, napi_throw_error(env, NULL, "Error during Init"));
-  return new_exports;
+  return NULL;
 }
 
 NAPI_MODULE(NODE_GYP_MODULE_NAME, Init)

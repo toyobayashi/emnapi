@@ -62,6 +62,10 @@ if(IS_WASM)
 else()
   include_directories(${CMAKE_JS_INC})
   include_directories("${CMAKE_CURRENT_SOURCE_DIR}/../../node_modules/node-addon-api")
+  # Keep symbols from independently built native addon variants local.
+  set(CMAKE_C_VISIBILITY_PRESET hidden)
+  set(CMAKE_CXX_VISIBILITY_PRESET hidden)
+  set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
 endif()
 
 if(NOT MSVC)
@@ -353,6 +357,10 @@ add_test("objwrapbasicfinalizer" "./objwrap/myobject.cc" OFF)
 target_compile_definitions("objwrapbasicfinalizer" PRIVATE "NAPI_EXPERIMENTAL")
 add_test("objnestedwrap" "./objwrap/nested_wrap.cc" OFF)
 target_compile_definitions("objnestedwrap" PRIVATE "NAPI_EXPERIMENTAL=10")
+if(NOT IS_WASM)
+  # Defer finalizers until after GC so deleting a nested reference is safe.
+  target_compile_definitions("objnestedwrap" PRIVATE "NAPI_VERSION=10")
+endif()
 add_test("bigint" "./bigint/binding.c" OFF)
 add_test("fnwrap" "./fnwrap/myobject.cc;./fnwrap/binding.cc" OFF)
 add_test("passwrap" "./passwrap/myobject.cc;./passwrap/binding.cc" OFF)
@@ -494,7 +502,7 @@ function(add_test_v8 NAME SOURCE_LIST PTHREAD)
   endif()
 endfunction()
 
-if(IS_WASM AND NOT IS_WASM32 AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../emnapi/include/node/v8.h")
+if((NOT IS_WASM) OR (NOT IS_WASM32 AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../emnapi/include/node/v8.h"))
   add_test_v8("v8_hello_world" "./v8_hello_world/binding.cc" OFF)
   add_test_v8("v8_array_buffer" "./v8_array_buffer/binding.cc" OFF)
   if(IS_EMSCRIPTEN OR IS_WASI_THREADS OR NOT IS_WASM)
@@ -551,14 +559,16 @@ if(IS_WASM AND NOT IS_WASM32 AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../emnapi/i
     add_test_v8("nan_ext_errnoexception" "./nan-extensions/errnoexception.cpp" ON)
     add_test_v8("nan_ext_bufferownership" "./nan-extensions/bufferownership.cpp" ON)
     add_test_v8("nan_ext_interceptor_fallback" "./nan-extensions/interceptor-fallback.cpp" ON)
-    add_test_v8("sqlite" "./sqlite/node_sqlite.cc;./sqlite/sqlite3.c" ON)
-    # Match Node's deps/sqlite/sqlite.gyp feature configuration.
-    target_compile_definitions(sqlite PRIVATE
-      NODE_WANT_INTERNALS=1 SQLITE_DEFAULT_MEMSTATUS=0
-      SQLITE_ENABLE_COLUMN_METADATA SQLITE_ENABLE_DBSTAT_VTAB
-      SQLITE_ENABLE_FTS3 SQLITE_ENABLE_FTS3_PARENTHESIS SQLITE_ENABLE_FTS5
-      SQLITE_ENABLE_GEOPOLY SQLITE_ENABLE_MATH_FUNCTIONS SQLITE_ENABLE_PERCENTILE
-      SQLITE_ENABLE_PREUPDATE_HOOK SQLITE_ENABLE_RBU SQLITE_ENABLE_RTREE SQLITE_ENABLE_SESSION)
+    if(IS_WASM)
+      add_test_v8("sqlite" "./sqlite/node_sqlite.cc;./sqlite/sqlite3.c" ON)
+      # Match Node's deps/sqlite/sqlite.gyp feature configuration.
+      target_compile_definitions(sqlite PRIVATE
+        NODE_WANT_INTERNALS=1 SQLITE_DEFAULT_MEMSTATUS=0
+        SQLITE_ENABLE_COLUMN_METADATA SQLITE_ENABLE_DBSTAT_VTAB
+        SQLITE_ENABLE_FTS3 SQLITE_ENABLE_FTS3_PARENTHESIS SQLITE_ENABLE_FTS5
+        SQLITE_ENABLE_GEOPOLY SQLITE_ENABLE_MATH_FUNCTIONS SQLITE_ENABLE_PERCENTILE
+        SQLITE_ENABLE_PREUPDATE_HOOK SQLITE_ENABLE_RBU SQLITE_ENABLE_RTREE SQLITE_ENABLE_SESSION)
+    endif()
     if(IS_EMSCRIPTEN)
       target_link_options(sqlite PRIVATE "-lnodefs.js"
         "-sEXPORTED_RUNTIME_METHODS=['emnapiInit','ExitStatus','wasmMemory','growMemory','FS','NODEFS']")

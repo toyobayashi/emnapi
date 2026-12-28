@@ -59,6 +59,9 @@ module.exports = load('v8_array_buffer').then(async binding => {
   // made (another thread can grow it at any time; here an own byteLength
   // accessor grows it when the view's length is read), and CopyContents must
   // not read past the copy
+  // The remaining checks exercise emnapi backing-store copies.
+  if (process.env.EMNAPI_TEST_NATIVE) return
+
   const typedArrayByteLength = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), 'byteLength').get
   const growables = []
   if (typeof SharedArrayBuffer === 'function' && typeof SharedArrayBuffer.prototype.grow === 'function') {

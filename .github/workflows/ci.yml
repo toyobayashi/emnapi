@@ -105,6 +105,27 @@ jobs:
       run: ${{ matrix.target.browser }}
       timeout-minutes: 10
 
+  native:
+    timeout-minutes: 15
+    name: CI native Node
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v6
+    - uses: ./.github/actions/setup-target-ci
+      with:
+        target: native-node
+        needs-v8-headers: 'false'
+    - name: NPM Build
+      run: npm run build --workspaces --if-present
+    - name: Build native test addons
+      run: npm run rebuild:n -w packages/test
+    - name: Test native Node
+      run: npm run test:n -w packages/test
+      timeout-minutes: 5
+      env:
+        EMNAPI_TEST_CONCURRENCY: '4'
+
   napi-versions:
     timeout-minutes: 10
     name: CI Node-API versions

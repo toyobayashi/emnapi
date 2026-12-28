@@ -6,12 +6,15 @@ using namespace v8;
 NAN_METHOD(EscapeTwice) {
   Nan::EscapableHandleScope scope;
   Local<Object> first = New<Object>();
-  Local<Object> second = New<Object>();
   Local<Object> escaped = scope.Escape(first);
-  Local<Object> rejected = scope.Escape(second);
   Local<Object> result = New<Object>();
   Nan::Set(result, New("firstEmpty").ToLocalChecked(), New(escaped.IsEmpty())).Check();
+#ifndef EMNAPI_UNMODIFIED_NATIVE_TEST
+  // V8 permits only one Escape per scope.
+  Local<Object> second = New<Object>();
+  Local<Object> rejected = scope.Escape(second);
   Nan::Set(result, New("secondEmpty").ToLocalChecked(), New(rejected.IsEmpty())).Check();
+#endif
   info.GetReturnValue().Set(result);
 }
 

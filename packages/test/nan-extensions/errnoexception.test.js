@@ -6,8 +6,12 @@ module.exports = {
   test: function (binding) {
     const error = binding.create()
     assert.strictEqual(error.name, 'Error')
-    assert.match(error.message, /ENOENT: .*open .*\/tmp\/missing/)
-    assert.strictEqual(error.errno, -2)
+    if (process.env.EMNAPI_TEST_NATIVE) {
+      assert.match(error.message, /ENOENT.*\/tmp\/missing/)
+    } else {
+      assert.match(error.message, /ENOENT: .*open .*\/tmp\/missing/)
+    }
+    assert.strictEqual(error.errno, process.env.EMNAPI_TEST_NATIVE ? 2 : -2)
     assert.strictEqual(error.code, 'ENOENT')
     assert.strictEqual(error.syscall, 'open')
     assert.strictEqual(error.path, '/tmp/missing')
