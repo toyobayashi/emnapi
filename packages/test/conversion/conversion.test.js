@@ -110,6 +110,9 @@ module.exports = load('conversion').then(test => {
   assert.ok(Number.isNaN(test.toNumber({})))
   assert.ok(Number.isNaN(test.toNumber(undefined)))
   assert.throws(() => test.toNumber(testSym), TypeError)
+  assert.throws(() => test.toNumber(1n), TypeError)
+  assert.throws(() => test.toNumber(Object(1n)), TypeError)
+  assert.throws(() => test.toNumber({ valueOf: () => 1n }), TypeError)
 
   assert.deepStrictEqual({}, test.toObject({}))
   assert.deepStrictEqual({ test: 1 }, test.toObject({ test: 1 }))

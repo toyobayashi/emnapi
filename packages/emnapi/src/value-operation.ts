@@ -70,12 +70,16 @@ export function napi_coerce_to_number (env: napi_env, value: napi_value, result:
     $CHECK_ARG!(envObject, value)
     $CHECK_ARG!(envObject, result)
     const jsValue = emnapiCtx.jsValueFromNapiValue(value)!
-    if (typeof jsValue === 'bigint') {
-      throw new TypeError('Cannot convert a BigInt value to a number')
+    let number: number
+    try {
+      number = +jsValue
+    } catch (err) {
+      envObject.lastException.resetTo(err)
+      return envObject.setLastError(napi_status.napi_number_expected)
     }
     from64('result')
 
-    v = emnapiCtx.napiValueFromJsValue(Number(jsValue))
+    v = emnapiCtx.napiValueFromJsValue(number)
     makeSetValue('result', 0, 'v', '*')
     return $GET_RETURN_STATUS!(envObject)
   })
@@ -90,7 +94,8 @@ export function napi_coerce_to_object (env: napi_env, value: napi_value, result:
     $CHECK_ARG!(envObject, result)
     const jsValue = emnapiCtx.jsValueFromNapiValue(value)!
     if (jsValue == null) {
-      throw new TypeError('Cannot convert undefined or null to object')
+      envObject.lastException.resetTo(new TypeError('Cannot convert undefined or null to object'))
+      return envObject.setLastError(napi_status.napi_object_expected)
     }
     from64('result')
 
