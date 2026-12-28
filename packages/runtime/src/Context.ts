@@ -416,7 +416,8 @@ export class Context {
     }
 
     const makeStaticWrapper = () => function (this: any) {
-      return withScope(envObject, this, arguments, data, fn, new.target, callbackWrapper, callback)
+      const receiver = this == null ? envObject.ctx.features.getGlobalThis() : Object(this)
+      return withScope(envObject, receiver, arguments, data, fn, new.target, callbackWrapper, callback)
     }
     const fn = makeStaticWrapper()
     if (name) {
