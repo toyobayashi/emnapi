@@ -457,6 +457,13 @@ module.exports = load('object').then(test_object => {
     assert.strictEqual(objectWithProperties.age, 42);
     assert.strictEqual(objectWithProperties.active, true);
 
+    const prototype = {}
+    const propertyValue = {}
+    const withProtoKey = test_object.TestCreateObjectWithProtoKey(prototype, propertyValue)
+    assert.strictEqual(Object.getPrototypeOf(withProtoKey), prototype)
+    assert.strictEqual(Object.hasOwn(withProtoKey, '__proto__'), true)
+    assert.strictEqual(withProtoKey.__proto__, propertyValue)
+
     const emptyObject = test_object.TestCreateObjectWithPropertiesEmpty();
     assert.strictEqual(typeof emptyObject, 'object');
     assert.strictEqual(Object.keys(emptyObject).length, 0);
