@@ -7,6 +7,12 @@ const { load } = require('../util.mjs')
 const loadPromise = load('function')
 
 module.exports = loadPromise.then(async test_function => {
+  const anonymous = test_function.AnonymousReturnThis
+  assert.strictEqual(anonymous(), globalThis)
+  assert.strictEqual(anonymous.call(null), globalThis)
+  assert.strictEqual(typeof anonymous.call(42), 'object')
+  assert.strictEqual(anonymous.call(42).valueOf(), 42)
+
   function func1 () {
     return 1
   }

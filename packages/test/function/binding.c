@@ -53,6 +53,12 @@ static napi_value TestCreateFunctionParameters(napi_env env,
   return return_value;
 }
 
+static napi_value ReturnThis(napi_env env, napi_callback_info info) {
+  napi_value receiver;
+  NODE_API_CALL(env, napi_get_cb_info(env, info, NULL, NULL, &receiver, NULL));
+  return receiver;
+}
+
 static napi_value TestCallFunction(napi_env env, napi_callback_info info) {
   size_t argc = 10;
   napi_value args[10];
@@ -244,6 +250,12 @@ napi_value Init(napi_env env, napi_value exports) {
                                       TestCreateFunctionKeyword,
                                       NULL,
                                       &fn6));
+
+  napi_value anonymous;
+  NODE_API_CALL(env,
+      napi_create_function(env, NULL, 0, ReturnThis, NULL, &anonymous));
+  NODE_API_CALL(env,
+      napi_set_named_property(env, exports, "AnonymousReturnThis", anonymous));
 
   NODE_API_CALL(env, napi_set_named_property(env, exports, "TestCall", fn1));
   NODE_API_CALL(env, napi_set_named_property(env, exports, "TestName", fn2));
