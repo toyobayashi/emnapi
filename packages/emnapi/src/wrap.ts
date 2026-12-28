@@ -35,7 +35,11 @@ export function napi_define_class (
     if (!((length >= -1 && length <= 2147483647) || length === 4294967295) || (!utf8name)) {
       return envObject.setLastError(napi_status.napi_invalid_arg)
     }
-    const F = emnapiCreateFunction(envObject, utf8name, length, constructor, callback_data)
+    const instances = new WeakSet<object>()
+    const F = emnapiCreateFunction(envObject, utf8name, length, constructor, callback_data,
+      ({ thiz, newTarget }) => {
+        if (newTarget) instances.add(thiz)
+      })
 
     let propertyName: string | symbol
 
@@ -67,7 +71,7 @@ export function napi_define_class (
         emnapiDefineProperty(envObject, F, propertyName, method, getter, setter, value, attributes, data)
         continue
       }
-      emnapiDefineProperty(envObject, F.prototype, propertyName, method, getter, setter, value, attributes, data)
+      emnapiDefineProperty(envObject, F.prototype, propertyName, method, getter, setter, value, attributes, data, instances)
     }
 
     valueHandleId = emnapiCtx.napiValueFromJsValue(F)

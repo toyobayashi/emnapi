@@ -388,14 +388,17 @@ export class Context {
     napiCallback: (env: napi_env, info: napi_callback_info) => void_p,
     data: number | bigint,
     name: string,
-    dynamicExecution: boolean
+    dynamicExecution: boolean,
+    prepareCall?: (info: ICallbackInfo) => void
   ) {
     if (envObject.ctx !== this) {
       throw new Error(`The napi_env (${envObject.address}) is not created by this context`)
     }
 
     const callback = (envObject: Env) => {
-      return napiCallback(envObject.address, envObject.ctx.getCurrentScope()!.id)
+      const scope = envObject.ctx.getCurrentScope()
+      prepareCall?.(scope.callbackInfo)
+      return napiCallback(envObject.address, scope.id)
     }
 
     // A function called "arguments" cannot refer to itself by name inside its body.
