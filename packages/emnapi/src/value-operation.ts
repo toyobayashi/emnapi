@@ -188,7 +188,11 @@ export function napi_is_date (env: napi_env, value: napi_value, result: Pointer<
   const h = emnapiCtx.jsValueFromNapiValue(value)!
   from64('result')
 
-  const r = h instanceof Date ? 1 : 0
+  let r = 0
+  try {
+    Date.prototype.getTime.call(h)
+    r = 1
+  } catch (_) {}
   makeSetValue('result', 0, 'r', 'i8')
   return envObject.clearLastError()
 }
