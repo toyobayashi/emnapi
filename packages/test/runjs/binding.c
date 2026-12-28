@@ -54,10 +54,20 @@ static napi_value CreateRef(napi_env env, napi_callback_info info) {
   return cb;
 }
 
+static napi_value RunScript(napi_env env, napi_callback_info info) {
+  size_t argc = 1;
+  napi_value script;
+  napi_value result;
+  NODE_API_CALL(env, napi_get_cb_info(env, info, &argc, &script, NULL, NULL));
+  NODE_API_CALL(env, napi_run_script(env, script, &result));
+  return result;
+}
+
 EXTERN_C_START
 napi_value Init(napi_env env, napi_value exports) {
   napi_property_descriptor properties[] = {
       DECLARE_NODE_API_PROPERTY("createRef", CreateRef),
+      DECLARE_NODE_API_PROPERTY("runScript", RunScript),
   };
 
   NODE_API_CALL(

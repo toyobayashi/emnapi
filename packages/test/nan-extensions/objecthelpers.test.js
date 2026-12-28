@@ -4,6 +4,9 @@ const assert = require('assert')
 module.exports = {
   target: 'nan_ext_objecthelpers',
   test: function (binding) {
+    if (typeof process.getBuiltinModule === 'function') {
+      assert.strictEqual(binding.isInvalidScriptEmpty(), true)
+    }
     const proto = { inherited: 7 }
     const value = Object.create(proto)
     value.own = 9
