@@ -202,6 +202,9 @@ module.exports = load('object').then(test_object => {
 
     // Verify that untagged objects are rejected.
     assert.strictEqual(test_object.CheckTypeTag(0, {}), false)
+    assert.strictEqual(test_object.CheckTypeTag(0, 1), false)
+    assert.strictEqual(test_object.CheckTypeTag(0, Symbol('tag')), false)
+    assert.throws(() => test_object.CheckTypeTag(0, null), TypeError)
     assert.strictEqual(test_object.CheckTypeTag(1, {}), false)
     assert.strictEqual(test_object.CheckTypeTag(0, plainExternal), false)
     assert.strictEqual(test_object.CheckTypeTag(1, plainExternal), false)
