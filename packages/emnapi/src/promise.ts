@@ -57,7 +57,7 @@ export function napi_is_promise (env: napi_env, value: napi_value, is_promise: P
   const promise = emnapiCtx.jsValueFromNapiValue(value)!
   from64('is_promise')
 
-  const r = promise instanceof Promise ? 1 : 0
+  const r = (emnapiCtx.features.hostTypes?.isPromise(promise) ?? (promise instanceof Promise)) ? 1 : 0
   makeSetValue('is_promise', 0, 'r', 'i8')
   return envObject.clearLastError()
 }

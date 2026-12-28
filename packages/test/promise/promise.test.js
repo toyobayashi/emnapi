@@ -58,6 +58,12 @@ module.exports = load('promise').then(async test_promise => {
   })
   await p
 
+  if (typeof process.getBuiltinModule === 'function') {
+    const crossRealm = process.getBuiltinModule('vm').runInNewContext('Promise.resolve(42)')
+    assert.strictEqual(test_promise.isPromise(crossRealm), true)
+    assert.strictEqual(test_promise.isPromise(Object.create(Promise.prototype)), false)
+  }
+
   assert.strictEqual(test_promise.isPromise(2.4), false)
   assert.strictEqual(test_promise.isPromise('I promise!'), false)
   assert.strictEqual(test_promise.isPromise(undefined), false)

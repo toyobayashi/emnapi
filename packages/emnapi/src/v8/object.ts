@@ -599,5 +599,7 @@ export function _v8_object_new (isolate: Ptr): Ptr {
  * @__sig pp
  */
 export function _v8_object_get_prototype (object: Ptr): Ptr {
-  return emnapiCtx.napiValueFromJsValue(Object.getPrototypeOf(emnapiCtx.jsValueFromNapiValue(object)))
+  const value = emnapiCtx.jsValueFromNapiValue(object)
+  const proto = emnapiCtx.features.hostTypes?.isProxy(value) ? null : Object.getPrototypeOf(value)
+  return emnapiCtx.napiValueFromJsValue(proto)
 }

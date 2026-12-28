@@ -13,7 +13,7 @@ export function napi_get_array_length (env: napi_env, value: napi_value, result:
     $CHECK_ARG!(envObject, value)
     $CHECK_ARG!(envObject, result)
     const jsValue = emnapiCtx.jsValueFromNapiValue(value)!
-    if (!Array.isArray(jsValue)) {
+    if (emnapiCtx.features.hostTypes?.isProxy(jsValue) || !Array.isArray(jsValue)) {
       return envObject.setLastError(napi_status.napi_array_expected)
     }
     from64('result')
@@ -102,7 +102,9 @@ export function napi_get_prototype (env: napi_env, value: napi_value, result: Po
     }
     from64('result')
 
-    const p = emnapiCtx.napiValueFromJsValue(Object.getPrototypeOf(v))
+    // V8's GetPrototypeV2 bypasses the Proxy getPrototypeOf trap.
+    const prototype = emnapiCtx.features.hostTypes?.isProxy(v) ? null : Object.getPrototypeOf(v)
+    const p = emnapiCtx.napiValueFromJsValue(prototype)
     makeSetValue('result', 0, 'p', '*')
     return $GET_RETURN_STATUS!(envObject)
   })

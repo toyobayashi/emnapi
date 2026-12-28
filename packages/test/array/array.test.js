@@ -36,6 +36,14 @@ module.exports = load('array').then(test_array => {
     assert.strictEqual(test_array.TestGetElement(array, index), element)
   })
 
+  if (typeof process.getBuiltinModule === 'function') {
+    const proxy = new Proxy(array, {})
+    assert.strictEqual(test_array.TestGetElement(proxy, 0), undefined)
+    const revocable = Proxy.revocable(array, {})
+    revocable.revoke()
+    assert.strictEqual(test_array.TestGetElement(revocable.proxy, 0), undefined)
+  }
+
   assert.deepStrictEqual(test_array.New(array), array)
 
   assert(test_array.TestHasElement(array, 0))

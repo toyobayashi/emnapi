@@ -249,7 +249,13 @@ export function _v8_value_is_bigint (value: Ptr): int {
  * @__sig ip
  */
 export function _v8_value_is_array (value: Ptr): int {
-  return Array.isArray(emnapiCtx.jsValueFromNapiValue(value)) ? 1 : 0
+  const jsValue = emnapiCtx.jsValueFromNapiValue(value)
+  if (emnapiCtx.features.hostTypes?.isProxy(jsValue)) return 0
+  try {
+    return Array.isArray(jsValue) ? 1 : 0
+  } catch (_) {
+    return 0
+  }
 }
 
 /**
@@ -265,5 +271,6 @@ export function _v8_value_is_uint8array (value: Ptr): int {
  * @__sig ip
  */
 export function _v8_value_is_promise (value: Ptr): int {
-  return emnapiCtx.jsValueFromNapiValue(value) instanceof Promise ? 1 : 0
+  const promise = emnapiCtx.jsValueFromNapiValue(value)
+  return (emnapiCtx.features.hostTypes?.isPromise(promise) ?? (promise instanceof Promise)) ? 1 : 0
 }
