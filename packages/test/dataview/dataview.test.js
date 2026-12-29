@@ -18,6 +18,13 @@ module.exports = loadPromise.then(test_dataview => {
             `Expect ${theDataview} to be a DataView`)
   }
 
+  {
+    const view = new DataView(new ArrayBuffer(8))
+    Object.setPrototypeOf(view, null)
+    const cloned = test_dataview.CreateDataViewFromJSDataView(view)
+    assert.strictEqual(cloned.byteLength, 8)
+  }
+
   // Test for creating dataview with SharedArrayBuffer
   {
     const buffer = new SharedArrayBuffer(128)

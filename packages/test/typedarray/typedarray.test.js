@@ -89,6 +89,12 @@ module.exports = load('typedarray').then(test_typedarray => {
     /Invalid argument/)
 
   {
+    const view = new DataView(new ArrayBuffer(8))
+    Object.setPrototypeOf(view, null)
+    assert.throws(() => test_typedarray.CreateTypedArray(view, 4), /typedarray/)
+  }
+
+  {
     const buffer = test_typedarray.External()
     assert.ok(externalResult instanceof Int8Array)
     assert.strictEqual(externalResult.length, 3)
