@@ -46,6 +46,24 @@ module.exports = loadPromise.then(test_dataview => {
     }, RangeError)
   }
 
+  if (typeof ArrayBuffer.prototype.transfer === 'function') {
+    const buffer = new ArrayBuffer(8)
+    const view = new DataView(buffer, 2, 4)
+    assert.deepStrictEqual(test_dataview.GetInfo(view), [4, 2, true, buffer])
+    buffer.transfer()
+    assert.deepStrictEqual(test_dataview.GetInfo(view), [0, 0, false, buffer])
+  }
+
+  if (typeof ArrayBuffer.prototype.resize === 'function') {
+    const buffer = new ArrayBuffer(8, { maxByteLength: 16 })
+    const view = new DataView(buffer, 4, 4)
+    buffer.resize(2)
+    const [length, , hasData, backing] = test_dataview.GetInfo(view)
+    assert.strictEqual(length, 0)
+    assert.strictEqual(hasData, true)
+    assert.strictEqual(backing, buffer)
+  }
+
   if (loadPromise.Module && loadPromise.Module.wasmMemory) {
     const binding = test_dataview
     const wasmMemory = loadPromise.Module.wasmMemory

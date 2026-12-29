@@ -95,10 +95,36 @@ static napi_value CreateDataViewFromJSDataView(napi_env env, napi_callback_info 
   return output_dataview;
 }
 
+static napi_value GetInfo(napi_env env, napi_callback_info info) {
+  size_t argc = 1;
+  napi_value view;
+  NODE_API_CALL(env, napi_get_cb_info(env, info, &argc, &view, NULL, NULL));
+
+  size_t length;
+  size_t offset;
+  void* data;
+  napi_value buffer;
+  NODE_API_CALL(env,
+      napi_get_dataview_info(env, view, &length, &data, &buffer, &offset));
+
+  napi_value result;
+  napi_value value;
+  NODE_API_CALL(env, napi_create_array_with_length(env, 4, &result));
+  NODE_API_CALL(env, napi_create_double(env, (double) length, &value));
+  NODE_API_CALL(env, napi_set_element(env, result, 0, value));
+  NODE_API_CALL(env, napi_create_double(env, (double) offset, &value));
+  NODE_API_CALL(env, napi_set_element(env, result, 1, value));
+  NODE_API_CALL(env, napi_get_boolean(env, data != NULL, &value));
+  NODE_API_CALL(env, napi_set_element(env, result, 2, value));
+  NODE_API_CALL(env, napi_set_element(env, result, 3, buffer));
+  return result;
+}
+
 EXTERN_C_START
 napi_value Init(napi_env env, napi_value exports) {
   napi_property_descriptor descriptors[] = {
     DECLARE_NODE_API_PROPERTY("CreateDataView", CreateDataView),
+    DECLARE_NODE_API_PROPERTY("GetInfo", GetInfo),
     DECLARE_NODE_API_PROPERTY("CreateDataViewFromJSDataView",
         CreateDataViewFromJSDataView)
   };
