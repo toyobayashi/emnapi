@@ -740,6 +740,17 @@ CheckTypeTag(napi_env env, napi_callback_info info) {
   return js_result;
 }
 
+static napi_value TestSetPrototypeStatus(napi_env env, napi_callback_info info) {
+  size_t argc = 2;
+  napi_value args[2];
+  NODE_API_CALL(env, napi_get_cb_info(env, info, &argc, args, NULL, NULL));
+
+  napi_status status = node_api_set_prototype(env, args[0], args[1]);
+  napi_value result;
+  NODE_API_CALL(env, napi_create_int32(env, status, &result));
+  return result;
+}
+
 static napi_value WrapMarker(napi_env env, napi_callback_info info) {
   size_t argc = 1;
   napi_value object;
@@ -884,6 +895,7 @@ napi_value Init(napi_env env, napi_value exports) {
     DECLARE_NODE_API_PROPERTY("TestGetProperty", TestGetProperty),
     DECLARE_NODE_API_PROPERTY("TestFreeze", TestFreeze),
     DECLARE_NODE_API_PROPERTY("TestSeal", TestSeal),
+    DECLARE_NODE_API_PROPERTY("TestSetPrototypeStatus", TestSetPrototypeStatus),
     DECLARE_NODE_API_PROPERTY("WrapMarker", WrapMarker),
     DECLARE_NODE_API_PROPERTY("UnwrapMarker", UnwrapMarker),
     DECLARE_NODE_API_PROPERTY("TestCreateObjectWithProperties",
