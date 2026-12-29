@@ -22,6 +22,7 @@ void print_napi_env_info(FILE* f) {
   fprintf(f, "  last_error_engine_reserved = %zu,\n", offsetof(node_api_base_env__, last_error) + offsetof(napi_extended_error_info, engine_reserved));
   fprintf(f, "  last_error_engine_error_code = %zu,\n", offsetof(node_api_base_env__, last_error) + offsetof(napi_extended_error_info, engine_error_code));
   fprintf(f, "  last_error_error_code = %zu,\n", offsetof(node_api_base_env__, last_error) + offsetof(napi_extended_error_info, error_code));
+  fprintf(f, "  module_filename = %zu,\n", offsetof(node_api_base_env__, module_filename));
   fprintf(f, "}\n");
 }
 

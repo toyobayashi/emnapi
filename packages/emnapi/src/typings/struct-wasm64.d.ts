@@ -11,6 +11,7 @@ declare const enum NapiEnvOffset64 {
   last_error_engine_reserved = 48,
   last_error_engine_error_code = 56,
   last_error_error_code = 60,
+  module_filename = 64,
 }
 declare const enum NapiTSFNOffset64 {
   __size__ = 320,
