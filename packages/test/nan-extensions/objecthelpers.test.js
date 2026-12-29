@@ -4,6 +4,9 @@ const assert = require('assert')
 module.exports = {
   target: 'nan_ext_objecthelpers',
   test: function (binding) {
+    if (typeof process.getBuiltinModule === 'function') {
+      assert.strictEqual(binding.isInvalidScriptEmpty(), true)
+    }
     assert.throws(() => binding.tryConvert(0, 1n), TypeError)
     assert.throws(() => binding.tryConvert(1, Symbol('value')), TypeError)
     assert.throws(() => binding.tryConvert(2, null), TypeError)

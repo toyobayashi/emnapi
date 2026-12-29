@@ -15,6 +15,7 @@ export interface Resolver<T> {
 }
 
 export interface Features {
+  compileScript?: (source: string) => () => any
   makeDynamicFunction: ((...args: any[]) => Function) | undefined
   getGlobalThis: () => typeof globalThis
   setFunctionName: ((fn: Function, name: string) => void) | undefined
@@ -119,7 +120,21 @@ export function detectFeatures (features?: Partial<Features>): Features {
 
   const getBuiltinModule: (id: string) => any = getGlobalThis?.().process?.getBuiltinModule ?? _require
 
+  let compileScript: Features['compileScript']
+  if (typeof globalThis !== 'undefined' && getGlobalThis() === globalThis) {
+    try {
+      const Script = getBuiltinModule?.('vm')?.Script
+      if (typeof Script === 'function') {
+        compileScript = source => {
+          const script = new Script(source)
+          return () => script.runInThisContext()
+        }
+      }
+    } catch (_) {}
+  }
+
   const ret: Features = {
+    compileScript,
     makeDynamicFunction: (supportNewFunction
       ? (...args: any[]) => (new Function(...args))
       : undefined),

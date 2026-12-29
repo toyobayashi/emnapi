@@ -9,6 +9,7 @@
 // a property of the global object and will abort the process if the API doesn't
 // return the correct status.
 
+const assert = require('assert')
 const { mustNotCall } = require('../common')
 const { load } = require('../util.mjs')
 
@@ -24,6 +25,11 @@ async function main () {
     runTests(addon_new, /* isVersion8 */ false)
   }
   runAllTests()
+  assert.throws(() => addon_new.runScript('let = ='), SyntaxError)
+  if (typeof process.getBuiltinModule === 'function') {
+    assert.strictEqual(addon_new.runScript('let emnapiRunScriptLexical = 42; emnapiRunScriptLexical'), 42)
+    assert.strictEqual(addon_new.runScript('emnapiRunScriptLexical'), 42)
+  }
 }
 
 module.exports = main()

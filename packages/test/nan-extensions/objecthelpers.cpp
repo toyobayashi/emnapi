@@ -3,6 +3,12 @@
 using namespace Nan;
 using namespace v8;
 
+NAN_METHOD(IsInvalidScriptEmpty) {
+  Nan::TryCatch try_catch;
+  auto script = Nan::CompileScript(New("let = =").ToLocalChecked());
+  info.GetReturnValue().Set(New(script.IsEmpty() && try_catch.HasCaught()));
+}
+
 NAN_METHOD(TryConvert) {
   auto context = info.GetIsolate()->GetCurrentContext();
   Local<Value> result;
@@ -99,6 +105,7 @@ NAN_METHOD(CallConstructor) {
 
 NAN_MODULE_INIT(Init) {
   SetMethod(target, "defineReadOnly", DefineReadOnly);
+  SetMethod(target, "isInvalidScriptEmpty", IsInvalidScriptEmpty);
   SetMethod(target, "tryConvert", TryConvert);
   SetMethod(target, "inspect", Inspect);
   SetMethod(target, "inspectKeyKinds", InspectKeyKinds);
