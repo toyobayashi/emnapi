@@ -23,14 +23,21 @@ static struct node_api_base_env__vtable node_api_env__vtable_instance = {
   .ddtor = node_api_env__ddtor,
 };
 
+// The environment takes ownership of filename.
+static inline node_api_env__* node_api_env__ctor(node_api_env__* env,
+                                                 char* filename) {
+  node_api_base_env__ctor((node_api_base_env__*) env);
+  env->vptr = &node_api_env__vtable_instance.cdtor;
+  env->filename = filename;
+  return env;
+}
+
 __attribute__((visibility("default")))
 node_api_env__* emnapi_create_env(void) {
   node_api_env__* env = (node_api_env__*) calloc(1, sizeof(node_api_env__));
   if (env == NULL) return NULL;
 
-  node_api_base_env__ctor((node_api_base_env__*) env);
-  env->vptr = &node_api_env__vtable_instance.cdtor;
-  return env;
+  return node_api_env__ctor(env, NULL);
 }
 
 __attribute__((visibility("default")))
