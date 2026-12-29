@@ -74,9 +74,14 @@ export function node_api_set_prototype (env: napi_env, object: napi_value, value
     if (prototype !== null && typeof prototype !== 'object' && typeof prototype !== 'function') {
       return $GET_RETURN_STATUS!(envObject)
     }
-    return Reflect.setPrototypeOf(Object(obj), prototype)
-      ? $GET_RETURN_STATUS!(envObject)
-      : envObject.setLastError(napi_status.napi_generic_failure)
+    try {
+      if (Reflect.setPrototypeOf(Object(obj), prototype)) {
+        return $GET_RETURN_STATUS!(envObject)
+      }
+    } catch (_) {
+      // V8's SetPrototypeV2 consumes exceptions from Proxy traps.
+    }
+    return envObject.setLastError(napi_status.napi_generic_failure)
   })
 }
 
