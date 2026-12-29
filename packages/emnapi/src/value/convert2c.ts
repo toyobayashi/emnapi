@@ -71,17 +71,17 @@ export function node_api_set_prototype (env: napi_env, object: napi_value, value
     }
 
     const prototype = emnapiCtx.jsValueFromNapiValue(value)
-    if (prototype !== null && typeof prototype !== 'object' && typeof prototype !== 'function') {
-      return $GET_RETURN_STATUS!(envObject)
-    }
-    try {
-      if (Reflect.setPrototypeOf(Object(obj), prototype)) {
-        return $GET_RETURN_STATUS!(envObject)
+    if (prototype === null || typeof prototype === 'object' || typeof prototype === 'function') {
+      try {
+        if (!Reflect.setPrototypeOf(Object(obj), prototype)) {
+          return envObject.setLastError(napi_status.napi_generic_failure)
+        }
+      } catch (_) {
+        // V8's SetPrototypeV2 consumes exceptions from Proxy traps.
+        return envObject.setLastError(napi_status.napi_generic_failure)
       }
-    } catch (_) {
-      // V8's SetPrototypeV2 consumes exceptions from Proxy traps.
     }
-    return envObject.setLastError(napi_status.napi_generic_failure)
+    return $GET_RETURN_STATUS!(envObject)
   })
 }
 
