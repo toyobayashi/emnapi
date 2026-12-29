@@ -121,10 +121,10 @@ export function detectFeatures (features?: Partial<Features>): Features {
   const getBuiltinModule: (id: string) => any = getGlobalThis?.().process?.getBuiltinModule ?? _require
 
   let compileScript: Features['compileScript']
-  if (getGlobalThis() === globalThis) {
+  if (typeof globalThis !== 'undefined' && getGlobalThis() === globalThis) {
     try {
       const Script = getBuiltinModule?.('vm')?.Script
-      if (Script) {
+      if (typeof Script === 'function') {
         compileScript = source => {
           const script = new Script(source)
           return () => script.runInThisContext()
