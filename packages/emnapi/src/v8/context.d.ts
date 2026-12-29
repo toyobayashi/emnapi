@@ -11,6 +11,12 @@ declare var emnapiExternalMemory: EmnapiExternalMemoryContext
 declare function emnapiGetHandle (value: napi_value): { status: napi_status; value?: any }
 
 declare interface EmnapiExternalMemoryContext {
+  intrinsics: {
+    isView (value: unknown): value is ArrayBufferView
+    typedArray: {
+      tag (this: ArrayBufferView): string | undefined
+    }
+  }
   getBufferFrom (): (buffer: ArrayBufferLike, byteOffset?: number, length?: number) => ArrayBufferView
   bufferByteLength (buffer: ArrayBufferLike): number
   getArrayBufferPointer (arrayBuffer: ArrayBufferLike, shouldCopy: boolean): { address: number }

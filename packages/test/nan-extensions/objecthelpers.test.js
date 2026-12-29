@@ -7,6 +7,15 @@ module.exports = {
     if (typeof process.getBuiltinModule === 'function') {
       assert.strictEqual(binding.isInvalidScriptEmpty(), true)
     }
+    assert.throws(() => binding.tryConvert(0, 1n), TypeError)
+    assert.throws(() => binding.tryConvert(1, Symbol('value')), TypeError)
+    assert.throws(() => binding.tryConvert(2, null), TypeError)
+    assert.strictEqual(binding.tryConvert(3, NaN), 0)
+    assert.strictEqual(binding.tryConvert(3, -0), 0)
+    assert.strictEqual(binding.tryConvert(4, '12'), 12)
+    assert.strictEqual(binding.tryConvert(4, '01'), undefined)
+    assert.strictEqual(binding.tryConvert(4, '4294967295'), undefined)
+
     const proto = { inherited: 7 }
     const value = Object.create(proto)
     value.own = 9

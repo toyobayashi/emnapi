@@ -123,10 +123,15 @@ export function napi_get_typedarray_info (
   const envObject: Env = $CHECK_ENV_NOT_IN_GC!(env)
   $CHECK_ARG!(envObject, typedarray)
   const jsValue = emnapiCtx.jsValueFromNapiValue(typedarray)!
-  if (!(emnapiExternalMemory.intrinsics.isView(jsValue))) {
+  const intrinsics = emnapiExternalMemory.intrinsics
+  if (!intrinsics.isView(jsValue)) {
     return envObject.setLastError(napi_status.napi_invalid_arg)
   }
   let v: ArrayBufferView = jsValue
+  const kind = intrinsics.typedArray.tag.call(v)
+  if (kind === undefined) {
+    return envObject.setLastError(napi_status.napi_invalid_arg)
+  }
   // all view metadata (kind, buffer, byteOffset, length) is read through
   // cached intrinsic prototype getters: like native Node-API they read the
   // internal slots, never consult user accessors (no user JS can run inside
@@ -138,7 +143,7 @@ export function napi_get_typedarray_info (
   if (type) {
     from64('type')
     let t: napi_typedarray_type
-    switch (emnapiExternalMemory.intrinsics.typedArray.tag.call(v)) {
+    switch (kind) {
       case 'Int8Array': t = napi_typedarray_type.napi_int8_array; break
       case 'Uint8Array': t = napi_typedarray_type.napi_uint8_array; break
       case 'Uint8ClampedArray': t = napi_typedarray_type.napi_uint8_clamped_array; break
@@ -270,20 +275,33 @@ export function napi_get_dataview_info (
   // previous non-shared buffer, so each value is resolved into a local
   // BEFORE its makeSetValue write (the store target is evaluated before
   // the RHS).
+  let length = 0
+  let unavailable = false
+  if (byte_length || data || byte_offset) {
+    try {
+      length = emnapiExternalMemory.viewLength(v)
+    } catch (_) {
+      // JavaScript getters throw for detached and out-of-bounds views.
+      unavailable = true
+    }
+  }
   if (byte_length) {
     from64('byte_length')
 
-    const len = emnapiExternalMemory.viewLength(v)
-    makeSetValue('byte_length', 0, 'len', SIZE_TYPE)
+    makeSetValue('byte_length', 0, 'length', SIZE_TYPE)
   }
   if (data || arraybuffer) {
     if (data) {
       from64('data')
 
-      const vp = emnapiExternalMemory.getViewPointer(v, true)
-      v = vp.view
-
-      const p = vp.address
+      let p: number
+      if (unavailable) {
+        p = emnapiExternalMemory.getArrayBufferPointer(emnapiExternalMemory.viewBuffer(v), true).address
+      } else {
+        const vp = emnapiExternalMemory.getViewPointer(v, true)
+        v = vp.view
+        p = vp.address
+      }
       makeSetValue('data', 0, 'p', '*')
     }
     if (arraybuffer) {
@@ -296,7 +314,7 @@ export function napi_get_dataview_info (
   if (byte_offset) {
     from64('byte_offset')
 
-    const offset = emnapiExternalMemory.viewByteOffset(v)
+    const offset = unavailable ? 0 : emnapiExternalMemory.viewByteOffset(v)
     makeSetValue('byte_offset', 0, 'offset', SIZE_TYPE)
   }
   return envObject.clearLastError()

@@ -47,9 +47,13 @@ export function _v8_value_to_boolean (value: Ptr, isolate: Ptr): Ptr {
  * @__sig ppp
  */
 export function _v8_value_to_number (value: Ptr, context: Ptr): Ptr {
-  const jsValue = emnapiCtx.jsValueFromNapiValue(value)
-  const numValue = Number(jsValue)
-  return emnapiCtx.napiValueFromJsValue(numValue)
+  try {
+    const number = +emnapiCtx.jsValueFromNapiValue(value)
+    return emnapiCtx.napiValueFromJsValue(number)
+  } catch (err) {
+    emnapiCtx.isolate.throwException(err)
+    return 0
+  }
 }
 
 /**
@@ -57,9 +61,13 @@ export function _v8_value_to_number (value: Ptr, context: Ptr): Ptr {
  * @__sig ppp
  */
 export function _v8_value_to_string (value: Ptr, context: Ptr): Ptr {
-  const jsValue = emnapiCtx.jsValueFromNapiValue(value)
-  const strValue = String(jsValue)
-  return emnapiCtx.napiValueFromJsValue(strValue)
+  try {
+    const string = `${emnapiCtx.jsValueFromNapiValue(value)}`
+    return emnapiCtx.napiValueFromJsValue(string)
+  } catch (err) {
+    emnapiCtx.isolate.throwException(err)
+    return 0
+  }
 }
 
 /**
@@ -68,9 +76,11 @@ export function _v8_value_to_string (value: Ptr, context: Ptr): Ptr {
  */
 export function _v8_value_to_object (value: Ptr, context: Ptr): Ptr {
   const jsValue = emnapiCtx.jsValueFromNapiValue(value)
-  if (jsValue === null || jsValue === undefined) return 0
-  const objValue = Object(jsValue)
-  return emnapiCtx.napiValueFromJsValue(objValue)
+  if (jsValue == null) {
+    emnapiCtx.isolate.throwException(new TypeError('Cannot convert undefined or null to object'))
+    return 0
+  }
+  return emnapiCtx.napiValueFromJsValue(Object(jsValue))
 }
 
 /**
@@ -78,9 +88,13 @@ export function _v8_value_to_object (value: Ptr, context: Ptr): Ptr {
  * @__sig ppp
  */
 export function _v8_value_to_integer (value: Ptr, context: Ptr): Ptr {
-  const jsValue = emnapiCtx.jsValueFromNapiValue(value)
-  const intValue = Math.trunc(Number(jsValue))
-  return emnapiCtx.napiValueFromJsValue(intValue)
+  try {
+    const integer = Math.trunc(+emnapiCtx.jsValueFromNapiValue(value)) || 0
+    return emnapiCtx.napiValueFromJsValue(integer)
+  } catch (err) {
+    emnapiCtx.isolate.throwException(err)
+    return 0
+  }
 }
 
 /**
@@ -88,9 +102,13 @@ export function _v8_value_to_integer (value: Ptr, context: Ptr): Ptr {
  * @__sig ppp
  */
 export function _v8_value_to_uint32 (value: Ptr, context: Ptr): Ptr {
-  const jsValue = emnapiCtx.jsValueFromNapiValue(value)
-  const uint32Value = Number(jsValue) >>> 0
-  return emnapiCtx.napiValueFromJsValue(uint32Value)
+  try {
+    const number = +emnapiCtx.jsValueFromNapiValue(value)
+    return emnapiCtx.napiValueFromJsValue(number >>> 0)
+  } catch (err) {
+    emnapiCtx.isolate.throwException(err)
+    return 0
+  }
 }
 
 /**
@@ -98,9 +116,13 @@ export function _v8_value_to_uint32 (value: Ptr, context: Ptr): Ptr {
  * @__sig ppp
  */
 export function _v8_value_to_int32 (value: Ptr, context: Ptr): Ptr {
-  const jsValue = emnapiCtx.jsValueFromNapiValue(value)
-  const int32Value = Number(jsValue) | 0
-  return emnapiCtx.napiValueFromJsValue(int32Value)
+  try {
+    const number = +emnapiCtx.jsValueFromNapiValue(value)
+    return emnapiCtx.napiValueFromJsValue(number | 0)
+  } catch (err) {
+    emnapiCtx.isolate.throwException(err)
+    return 0
+  }
 }
 
 /**
@@ -108,17 +130,14 @@ export function _v8_value_to_int32 (value: Ptr, context: Ptr): Ptr {
  * @__sig ppp
  */
 export function _v8_value_to_array_index (value: Ptr, context: Ptr): Ptr {
-  const jsValue = emnapiCtx.jsValueFromNapiValue(value)
-  // V8: ToArrayIndex returns uint32 if possible, else undefined
-  const n = Number(jsValue)
-  if (
-    typeof n === 'number' &&
-    isFinite(n) &&
-    n >= 0 &&
-    n <= 0xffffffff &&
-    Math.floor(n) === n
-  ) {
-    return emnapiCtx.napiValueFromJsValue(n >>> 0)
+  try {
+    const str = `${emnapiCtx.jsValueFromNapiValue(value)}`
+    const index = Number(str)
+    if (index === (index >>> 0) && index !== 0xffffffff && String(index) === str) {
+      return emnapiCtx.napiValueFromJsValue(index)
+    }
+  } catch (err) {
+    emnapiCtx.isolate.throwException(err)
   }
   return 0
 }
@@ -233,7 +252,7 @@ export function _v8_value_is_boolean (value: Ptr): int {
  */
 export function _v8_value_is_int32 (value: Ptr): int {
   const v = emnapiCtx.jsValueFromNapiValue(value)
-  return typeof v === 'number' && (v | 0) === v ? 1 : 0
+  return typeof v === 'number' && (v | 0) === v && !Object.is(v, -0) ? 1 : 0
 }
 
 /**
@@ -254,10 +273,13 @@ export function _v8_value_is_array (value: Ptr): int {
 
 /**
  * @__deps $emnapiCtx
+ * @__deps $emnapiExternalMemory
  * @__sig ip
  */
 export function _v8_value_is_uint8array (value: Ptr): int {
-  return emnapiCtx.jsValueFromNapiValue(value) instanceof Uint8Array ? 1 : 0
+  const jsValue = emnapiCtx.jsValueFromNapiValue(value)
+  const intrinsics = emnapiExternalMemory.intrinsics
+  return intrinsics.isView(jsValue) && intrinsics.typedArray.tag.call(jsValue) === 'Uint8Array' ? 1 : 0
 }
 
 /**

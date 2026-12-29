@@ -46,6 +46,9 @@ module.exports = load('array').then(test_array => {
   // Check max allowed length for an array 2^32 -1
   assert(test_array.NewWithLength(4294967295) instanceof Array)
 
+  assert.strictEqual(test_array.NewWithLength(2147483648).length, 0)
+  assert.strictEqual(test_array.NewWithLength(4294967295).length, 0)
+
   {
   // Verify that array elements can be deleted.
     const arr = ['a', 'b', 'c', 'd']
