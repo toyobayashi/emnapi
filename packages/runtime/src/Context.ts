@@ -400,12 +400,11 @@ export class Context {
       return napiCallback(envObject.address, envObject.ctx.getCurrentScope()!.id)
     }
 
-    if (dynamicExecution && this.features.makeDynamicFunction) {
+    const useNameAsIdentifier = name !== 'arguments' && /^[_$a-zA-Z][_$a-zA-Z0-9]*$/.test(name)
+    if (dynamicExecution && this.features.makeDynamicFunction && (useNameAsIdentifier || this.features.setFunctionName)) {
       // Use a safe source identifier for names that are not valid bindings.
       // Set the public name separately, including the empty string.
-      const sourceName = name !== 'arguments' && /^[_$a-zA-Z][_$a-zA-Z0-9]*$/.test(name)
-        ? name
-        : 'emnapiCallback'
+      const sourceName = useNameAsIdentifier ? name : 'emnapiCallback'
       // Give the factory parameters a different first character from the function name.
       const prefix = sourceName.startsWith('$') ? '_' : '$'
       try {
