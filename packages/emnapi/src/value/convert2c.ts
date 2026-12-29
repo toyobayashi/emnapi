@@ -13,7 +13,15 @@ export function napi_get_array_length (env: napi_env, value: napi_value, result:
     $CHECK_ARG!(envObject, value)
     $CHECK_ARG!(envObject, result)
     const jsValue = emnapiCtx.jsValueFromNapiValue(value)!
-    if (emnapiCtx.features.hostTypes?.isProxy(jsValue) || !Array.isArray(jsValue)) {
+    let isArray = false
+    if (!emnapiCtx.features.hostTypes?.isProxy(jsValue)) {
+      try {
+        isArray = Array.isArray(jsValue)
+      } catch (_) {
+        // Without a host brand check, Array.isArray can throw for a revoked Proxy.
+      }
+    }
+    if (!isArray) {
       return envObject.setLastError(napi_status.napi_array_expected)
     }
     from64('result')
