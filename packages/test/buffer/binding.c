@@ -381,9 +381,7 @@ static napi_value getInfoOutputs(napi_env env, napi_callback_info info) {
   return ret;
 }
 
-// Calls napi_get_dataview_info UNCONDITIONALLY (no realm-local napi_is_dataview
-// dispatch), so a cross-realm DataView actually exercises that entry point.
-// Returns the raw status plus the four outputs.
+// Calls napi_get_dataview_info directly and returns the status and outputs.
 static napi_value getDataViewInfoOutputs(napi_env env, napi_callback_info info) {
   size_t argc = 1;
   napi_value args[1];
