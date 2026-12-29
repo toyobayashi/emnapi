@@ -253,15 +253,13 @@ export function _v8_value_is_array (value: Ptr): int {
 }
 
 /**
- * @__deps $emnapiCtx
+ * @__deps $emnapiCtx,$emnapiExternalMemory
  * @__sig ip
  */
 export function _v8_value_is_uint8array (value: Ptr): int {
   const jsValue = emnapiCtx.jsValueFromNapiValue(value)
-  if (!ArrayBuffer.isView(jsValue)) return 0
-  const prototype = Object.getPrototypeOf(Uint8Array.prototype)
-  const tag = Object.getOwnPropertyDescriptor(prototype, Symbol.toStringTag)?.get
-  return tag?.call(jsValue) === 'Uint8Array' ? 1 : 0
+  const intrinsics = emnapiExternalMemory.intrinsics
+  return intrinsics.isView(jsValue) && intrinsics.typedArray.tag.call(jsValue) === 'Uint8Array' ? 1 : 0
 }
 
 /**
