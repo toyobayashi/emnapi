@@ -32,6 +32,17 @@ static napi_value CaptureCallbackException(napi_env env, napi_callback_info info
   return error;
 }
 
+static napi_value MakeCallbackWithoutContext(napi_env env, napi_callback_info info) {
+  size_t argc = 3;
+  napi_value args[3];
+  napi_value result;
+  NODE_API_CALL(env, napi_get_cb_info(env, info, &argc, args, NULL, NULL));
+  NODE_API_ASSERT(env, argc == 3, "Wrong number of arguments");
+  NODE_API_CALL(env,
+      napi_make_callback(env, NULL, args[0], args[1], 1, &args[2], &result));
+  return result;
+}
+
 static napi_value MakeCallback(napi_env env, napi_callback_info info) {
   size_t argc = MAX_ARGUMENTS;
   size_t n;
@@ -58,13 +69,8 @@ static napi_value MakeCallback(napi_env env, napi_callback_info info) {
   NODE_API_CALL(env, napi_create_string_utf8(
       env, "test", NAPI_AUTO_LENGTH, &resource_name));
 
-  napi_valuetype resource_type;
-  NODE_API_CALL(env, napi_typeof(env, resource, &resource_type));
-
-  napi_async_context context = NULL;
-  if (resource_type != napi_undefined) {
-    NODE_API_CALL(env, napi_async_init(env, resource, resource_name, &context));
-  }
+  napi_async_context context;
+  NODE_API_CALL(env, napi_async_init(env, resource, resource_name, &context));
 
   napi_value result;
   if (func_type == napi_function) {
@@ -74,18 +80,18 @@ static napi_value MakeCallback(napi_env env, napi_callback_info info) {
     NODE_API_ASSERT(env, false, "Unexpected argument type");
   }
 
-  if (context != NULL) {
-    NODE_API_CALL(env, napi_async_destroy(env, context));
-  }
+  NODE_API_CALL(env, napi_async_destroy(env, context));
 
   return result;
 }
 
 static
 napi_value Init(napi_env env, napi_value exports) {
-  napi_property_descriptor capture =
-      DECLARE_NODE_API_PROPERTY("captureCallbackException", CaptureCallbackException);
-  NODE_API_CALL(env, napi_define_properties(env, exports, 1, &capture));
+  napi_property_descriptor extra_tests[] = {
+    DECLARE_NODE_API_PROPERTY("captureCallbackException", CaptureCallbackException),
+    DECLARE_NODE_API_PROPERTY("makeCallbackWithoutContext", MakeCallbackWithoutContext),
+  };
+  NODE_API_CALL(env, napi_define_properties(env, exports, 2, extra_tests));
   napi_value fn;
   NODE_API_CALL(env, napi_create_function(
       // NOLINTNEXTLINE (readability/null_usage)
