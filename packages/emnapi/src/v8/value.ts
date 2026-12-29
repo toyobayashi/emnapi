@@ -253,7 +253,8 @@ export function _v8_value_is_array (value: Ptr): int {
 }
 
 /**
- * @__deps $emnapiCtx,$emnapiExternalMemory
+ * @__deps $emnapiCtx
+ * @__deps $emnapiExternalMemory
  * @__sig ip
  */
 export function _v8_value_is_uint8array (value: Ptr): int {
