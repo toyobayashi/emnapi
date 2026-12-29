@@ -1,6 +1,7 @@
 /* eslint-disable @stylistic/indent */
 import { POINTER_SIZE, from64, makeDynCall, makeSetValue, to64 } from 'emscripten:parse-tools'
 import { abort, Module, _emnapi_create_env, _emnapi_delete_env } from 'emscripten:runtime'
+import { emnapiString } from '../string'
 
 // declare const global: typeof globalThis
 // declare const require: any
@@ -160,7 +161,9 @@ NODE_MODULE_VERSION ${NODE_MODULE_VERSION}.`)
       moduleApiVersion,
       {
         address: () => {
-          let address = _emnapi_create_env() as number
+          const filenamePtr = filename ? emnapiString.allocateUTF8(filename) : 0
+          if (filename && !filenamePtr) throw new Error('Failed to allocate env filename')
+          let address = _emnapi_create_env(to64('filenamePtr')) as number
           from64('address')
           if (!address) {
             throw new Error('Failed to create env')
