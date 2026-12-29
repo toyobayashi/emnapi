@@ -299,10 +299,22 @@ static napi_value IsDetachedWithPendingException(napi_env env, napi_callback_inf
   return result;
 }
 
+static napi_value GetTypedArrayLength(napi_env env, napi_callback_info info) {
+  size_t argc = 1;
+  napi_value value;
+  NODE_API_CALL(env, napi_get_cb_info(env, info, &argc, &value, NULL, NULL));
+  size_t length;
+  NODE_API_CALL(env,
+      napi_get_typedarray_info(env, value, NULL, &length, NULL, NULL, NULL));
+  NODE_API_CALL(env, napi_create_double(env, (double) length, &value));
+  return value;
+}
+
 EXTERN_C_START
 napi_value Init(napi_env env, napi_value exports) {
   napi_property_descriptor descriptors[] = {
     DECLARE_NODE_API_PROPERTY("Multiply", Multiply),
+    DECLARE_NODE_API_PROPERTY("GetTypedArrayLength", GetTypedArrayLength),
     DECLARE_NODE_API_PROPERTY("External", External),
     DECLARE_NODE_API_PROPERTY("NullArrayBuffer", NullArrayBuffer),
     DECLARE_NODE_API_PROPERTY("EmptyExternalArrayBuffer", EmptyExternalArrayBuffer),

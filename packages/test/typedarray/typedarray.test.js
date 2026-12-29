@@ -84,6 +84,10 @@ module.exports = load('typedarray').then(test_typedarray => {
     assert.ok(test_typedarray.IsDetached(buffer.buffer))
     assert.strictEqual(buffer.length, 0)
   })
+  assert.strictEqual(test_typedarray.GetTypedArrayLength(new Uint16Array(4)), 4)
+  assert.throws(() => test_typedarray.GetTypedArrayLength(new DataView(new ArrayBuffer(8))),
+    /Invalid argument/)
+
   {
     const buffer = test_typedarray.External()
     assert.ok(externalResult instanceof Int8Array)
