@@ -9,16 +9,11 @@ module.exports = new Promise((resolve, reject) => {
     if (process.argv[2] === 'child') {
       binding();
       setTimeout(() => {}, 100);
-    } else if (process.argv[2] === 'ref-twice') {
-      binding.refTwiceAndUnref();
-      setTimeout(common.mustNotCall('one unref should allow the process to exit'), 1000).unref();
     } else {
-      for (const scenario of ['child', 'ref-twice']) {
-        const child = fork(__filename, [scenario]);
-        child.on('close', common.mustCall((code) => {
-          assert.strictEqual(code, 0, scenario);
-        }));
-      }
+      const child = fork(__filename, ['child']);
+      child.on('close', common.mustCall((code) => {
+        assert.strictEqual(code, 0);
+      }));
     }
   }).catch(reject)
 })

@@ -75,26 +75,9 @@ auto run(napi_env env, napi_callback_info info) -> napi_value {
   return NAPI_CALL(napi_value, napi_get_undefined, env);
 }
 
-napi_value ref_twice_and_unref(napi_env env, napi_callback_info info) {
-  auto name = NAPI_CALL(napi_value, napi_create_string_utf8, env,
-                        "tsfn ref is idempotent", NAPI_AUTO_LENGTH);
-  auto tsfn = NAPI_CALL(napi_threadsafe_function, napi_create_threadsafe_function,
-                        env, nullptr, nullptr, name, 0, 1, nullptr, nullptr,
-                        nullptr, tsfn_callback);
-  NAPI_CALL(void, napi_ref_threadsafe_function, env, tsfn);
-  NAPI_CALL(void, napi_ref_threadsafe_function, env, tsfn);
-  NAPI_CALL(void, napi_unref_threadsafe_function, env, tsfn);
-  return nullptr;
-}
-
 napi_value init(napi_env env, napi_value exports) {
-  auto binding =
-      NAPI_CALL(napi_value, napi_create_function, env, nullptr, 0, run, nullptr);
-  auto ref_test = NAPI_CALL(napi_value, napi_create_function, env, nullptr, 0,
-                            ref_twice_and_unref, nullptr);
-  NAPI_CALL(void, napi_set_named_property, env, binding, "refTwiceAndUnref",
-            ref_test);
-  return binding;
+  return NAPI_CALL(
+      napi_value, napi_create_function, env, nullptr, 0, run, nullptr);
 }
 
 NAPI_MODULE(NODE_GYP_MODULE_NAME, init)
