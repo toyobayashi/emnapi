@@ -261,42 +261,55 @@ export function napi_get_dataview_info (
   if (!(emnapiExternalMemory.intrinsics.isView(jsValue)) || emnapiExternalMemory.intrinsics.typedArray.tag.call(jsValue) !== undefined) {
     return envObject.setLastError(napi_status.napi_invalid_arg)
   }
-  const view = emnapiExternalMemory.getOrUpdateMemoryView(jsValue as DataView)
-  const getters = emnapiExternalMemory.intrinsics.dataView
-  const buffer = getters.buffer.call(view)
+  let v: ArrayBufferView = emnapiExternalMemory.getOrUpdateMemoryView(jsValue as DataView)
+  // all view metadata is read through cached intrinsic prototype getters:
+  // like native Node-API they read the internal slots, never consult user
+  // accessors (no user JS can run inside this call) and work for instances
+  // from any realm. Only emnapi's own getViewPointer() can still grow the
+  // memory (malloc for the copy of an external buffer), which detaches the
+  // previous non-shared buffer, so each value is resolved into a local
+  // BEFORE its makeSetValue write (the store target is evaluated before
+  // the RHS).
   let length = 0
-  let offset = 0
   let unavailable = false
-  try {
-    length = getters.byteLength.call(view)
-    offset = getters.byteOffset.call(view)
-  } catch (_) {
-    unavailable = true
-    // V8 reports zero for detached or out-of-bounds views. The equivalent
-    // JavaScript getters throw instead.
+  if (byte_length || data || byte_offset) {
+    try {
+      length = emnapiExternalMemory.viewLength(v)
+    } catch (_) {
+      // JavaScript getters throw for detached and out-of-bounds views.
+      unavailable = true
+    }
   }
-
   if (byte_length) {
     from64('byte_length')
+
     makeSetValue('byte_length', 0, 'length', SIZE_TYPE)
   }
-  if (data) {
-    from64('data')
-    // Resolve the address before writing the output. Copying the backing
-    // buffer can grow Wasm memory and invalidate a previously obtained heap.
-    const p = unavailable
-      ? emnapiExternalMemory.getArrayBufferPointer(buffer, true).address
-      : emnapiExternalMemory.getViewPointer(view, true).address
-    makeSetValue('data', 0, 'p', '*')
-  }
-  if (arraybuffer) {
-    from64('arraybuffer')
-    const updatedView = emnapiExternalMemory.getOrUpdateMemoryView(view)
-    const ab = emnapiCtx.napiValueFromJsValue(getters.buffer.call(updatedView))
-    makeSetValue('arraybuffer', 0, 'ab', '*')
+  if (data || arraybuffer) {
+    if (data) {
+      from64('data')
+
+      let p: number
+      if (unavailable) {
+        p = emnapiExternalMemory.getArrayBufferPointer(emnapiExternalMemory.viewBuffer(v), true).address
+      } else {
+        const vp = emnapiExternalMemory.getViewPointer(v, true)
+        v = vp.view
+        p = vp.address
+      }
+      makeSetValue('data', 0, 'p', '*')
+    }
+    if (arraybuffer) {
+      from64('arraybuffer')
+
+      const ab = emnapiCtx.napiValueFromJsValue(emnapiExternalMemory.viewBuffer(v))
+      makeSetValue('arraybuffer', 0, 'ab', '*')
+    }
   }
   if (byte_offset) {
     from64('byte_offset')
+
+    const offset = unavailable ? 0 : emnapiExternalMemory.viewByteOffset(v)
     makeSetValue('byte_offset', 0, 'offset', SIZE_TYPE)
   }
   return envObject.clearLastError()
