@@ -55,7 +55,7 @@ export var wasmTable: WebAssembly.Table
 
 export var _malloc: (size: number | bigint) => void_p
 export var _free: (ptr: void_p) => void
-export var _emnapi_create_env: (filename?: void_p) => void_p
+export var _emnapi_create_env: (filename: void_p) => void_p
 export var _emnapi_delete_env: (ptr: void_p) => void
 
 export function abort (msg?: string): never {
@@ -196,15 +196,10 @@ export var addonModule: IAddonModule = {
           moduleApiVersion,
           {
             address: () => {
-              let address: number
-              if (_emnapi_create_env.length === 0) {
-                // Older Wasm addons look up the filename through _emnapi_get_filename.
-                address = _emnapi_create_env() as number
-              } else {
-                const filenamePtr = emnapiString.allocateUTF8(addonModule.filename)
-                if (!filenamePtr) throw new Error('Failed to allocate env filename')
-                address = _emnapi_create_env(to64('filenamePtr')) as number
-              }
+              const filename = addonModule.filename
+              const filenamePtr = filename ? emnapiString.allocateUTF8(filename) : 0
+              if (filename && !filenamePtr) throw new Error('Failed to allocate env filename')
+              let address = _emnapi_create_env(to64('filenamePtr')) as number
               from64('address')
               if (!address) {
                 throw new Error('Failed to create env')

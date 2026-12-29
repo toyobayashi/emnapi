@@ -17,7 +17,6 @@ import * as emnapiMod from '../emnapi'
 import * as errorMod from '../error'
 import * as functionMod from '../function'
 import * as lifeMod from '../life'
-import * as miscellaneousMod from '../miscellaneous'
 import * as nodeMod from '../node'
 import * as promiseMod from '../promise'
 import * as propertyMod from '../property'
@@ -75,7 +74,6 @@ addImports(emnapiMod)
 addImports(errorMod)
 addImports(functionMod)
 addImports(lifeMod)
-addImports(miscellaneousMod)
 addImports(nodeMod)
 addImports(promiseMod)
 addImports(propertyMod)

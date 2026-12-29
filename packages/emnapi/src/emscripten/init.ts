@@ -161,8 +161,8 @@ NODE_MODULE_VERSION ${NODE_MODULE_VERSION}.`)
       moduleApiVersion,
       {
         address: () => {
-          const filenamePtr = emnapiString.allocateUTF8(filename)
-          if (!filenamePtr) throw new Error('Failed to allocate env filename')
+          const filenamePtr = filename ? emnapiString.allocateUTF8(filename) : 0
+          if (filename && !filenamePtr) throw new Error('Failed to allocate env filename')
           let address = _emnapi_create_env(to64('filenamePtr')) as number
           from64('address')
           if (!address) {
