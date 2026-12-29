@@ -11,7 +11,10 @@ declare const enum NapiEnvOffset32 {
   last_error_engine_reserved = 32,
   last_error_engine_error_code = 36,
   last_error_error_code = 40,
-  module_filename = 44,
+}
+declare const enum NodeApiEnvOffset32 {
+  __size__ = 48,
+  filename = 44,
 }
 declare const enum NapiTSFNOffset32 {
   __size__ = 184,

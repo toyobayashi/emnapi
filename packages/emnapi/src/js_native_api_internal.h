@@ -3,19 +3,21 @@
 
 #include "js_native_api_types.h"
 
-typedef struct node_api_base_env__ {
-  void* vptr;
-  EMNAPI_NAPI_ENV_FIELDS;
-  uint32_t id;
+#define EMNAPI_NODE_API_BASE_ENV_FIELDS \
+  void* vptr;                            \
+  EMNAPI_NAPI_ENV_FIELDS                 \
+  uint32_t id;                          \
   napi_extended_error_info last_error;
-  char* module_filename;
+
+typedef struct __attribute__((__may_alias__)) node_api_base_env__ {
+  EMNAPI_NODE_API_BASE_ENV_FIELDS
 } node_api_base_env__;
 
 #define EMNAPI_AS_NODE_API_BASE_ENV(env) \
   ((node_api_base_env__*)((char*)(env) - offsetof(node_api_base_env__, sentinel)))
 
 struct node_api_base_env__vtable {
-  size_t offset_to_top;
+  ptrdiff_t offset_to_top;
   void* type_info;
   node_api_base_env__* (*cdtor)(node_api_base_env__* self);
   void (*ddtor)(node_api_base_env__* self);

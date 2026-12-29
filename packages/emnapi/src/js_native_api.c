@@ -9,26 +9,12 @@ struct node_api_base_env__vtable node_api_base_env__vtable_instance = {
   .ddtor = node_api_base_env__ddtor,
 };
 
-__attribute__((visibility("default")))
-node_api_base_env__* emnapi_create_env() {
-  node_api_base_env__* env = (node_api_base_env__*) calloc(1, sizeof(node_api_base_env__));
-  if (!env) return NULL;
-  node_api_base_env__ctor(env);
-  return env;
-}
-
-__attribute__((visibility("default")))
-void emnapi_delete_env(node_api_base_env__* env) {
-  node_api_base_env__ddtor(env);
-}
-
 node_api_base_env__* node_api_base_env__cdtor(node_api_base_env__* self) {
   return self;
 }
 
 void node_api_base_env__ddtor(node_api_base_env__* self) {
   node_api_base_env__cdtor(self);
-  free(self->module_filename);
   free(self);
 }
 

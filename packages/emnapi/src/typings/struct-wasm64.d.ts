@@ -1,5 +1,5 @@
 declare const enum NapiEnvOffset64 {
-  __size__ = 72,
+  __size__ = 64,
   vptr = 0,
   sentinel = 8,
   js_vtable = 16,
@@ -11,7 +11,10 @@ declare const enum NapiEnvOffset64 {
   last_error_engine_reserved = 48,
   last_error_engine_error_code = 56,
   last_error_error_code = 60,
-  module_filename = 64,
+}
+declare const enum NodeApiEnvOffset64 {
+  __size__ = 72,
+  filename = 64,
 }
 declare const enum NapiTSFNOffset64 {
   __size__ = 320,
