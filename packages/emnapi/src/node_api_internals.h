@@ -14,27 +14,12 @@ typedef struct node_api_env__ {
 
 EXTERN_C_START
 
-node_api_env__* emnapi_create_env(void);
+// Takes ownership of filename, including on allocation failure.
+node_api_env__* emnapi_create_env(char* filename);
 void emnapi_delete_env(node_api_env__* env);
 
-EMNAPI_INTERNAL_EXTERN int _emnapi_get_filename(node_api_basic_env env,
-                                                char* buf,
-                                                int len);
-
 static inline const char* node_api_base_env__get_filename(node_api_env__* env) {
-  if (env->filename != NULL) return env->filename;
-
-  node_api_basic_env basic_env = (node_api_basic_env) &env->sentinel;
-  int len = _emnapi_get_filename(basic_env, NULL, 0);
-  if (len == 0) return "";
-
-  char* filename = (char*) malloc((size_t) len + 1);
-  if (filename == NULL) return NULL;
-
-  len = _emnapi_get_filename(basic_env, filename, len + 1);
-  filename[len] = '\0';
-  env->filename = filename;
-  return filename;
+  return env->filename;
 }
 
 EXTERN_C_END

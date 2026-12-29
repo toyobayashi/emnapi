@@ -33,11 +33,14 @@ static inline node_api_env__* node_api_env__ctor(node_api_env__* env,
 }
 
 __attribute__((visibility("default")))
-node_api_env__* emnapi_create_env(void) {
+node_api_env__* emnapi_create_env(char* filename) {
   node_api_env__* env = (node_api_env__*) calloc(1, sizeof(node_api_env__));
-  if (env == NULL) return NULL;
+  if (env == NULL) {
+    free(filename);
+    return NULL;
+  }
 
-  return node_api_env__ctor(env, NULL);
+  return node_api_env__ctor(env, filename);
 }
 
 __attribute__((visibility("default")))
@@ -82,10 +85,7 @@ napi_status node_api_get_module_file_name(node_api_basic_env env,
   CHECK_ARG(env, result);
 
   const char* filename = node_api_base_env__get_filename(EMNAPI_AS_NODE_API_ENV(env));
-  if (filename == NULL) {
-    return napi_set_last_error(env, napi_generic_failure, 0, NULL);
-  }
-  *result = filename;
+  *result = filename != NULL ? filename : "";
 
   return napi_clear_last_error(env);
 }
