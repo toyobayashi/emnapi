@@ -16,7 +16,6 @@ module.exports = loadPromise.then(async test_function => {
   function func1 () {
     return 1
   }
-  func1.apply = () => 42
   assert.strictEqual(test_function.TestCall(func1), 1)
 
   function func2 () {
@@ -34,6 +33,10 @@ module.exports = loadPromise.then(async test_function => {
     return func3(input)
   }
   assert.strictEqual(test_function.TestCall(func4, 1), 2)
+
+  const withOwnApply = () => 1
+  withOwnApply.apply = () => 42
+  assert.strictEqual(test_function.TestCall(withOwnApply), 1)
 
   const wasmMemory = loadPromise.Module && loadPromise.Module.wasmMemory
   if (wasmMemory && wasmMemory.buffer instanceof ArrayBuffer) {
