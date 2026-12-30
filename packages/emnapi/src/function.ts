@@ -1,14 +1,22 @@
 import { emnapiCtx, emnapiEnv } from 'emnapi:shared'
-import { from64, makeSetValue, makeGetValue, SIZE_TYPE, POINTER_SIZE } from 'emscripten:parse-tools'
-import { emnapiCreateFunction } from './internal'
+import { from64, makeDynCall, makeSetValue, makeGetValue, SIZE_TYPE, POINTER_SIZE } from 'emscripten:parse-tools'
+import { emnapiString } from './string'
 import { $PREAMBLE, $CHECK_ARG, $CHECK_ENV, $CHECK_ENV_NOT_IN_GC, $GET_RETURN_STATUS } from './macro'
 
 /** @__sig ippppp */
 export function _emnapi_create_function (utf8name: Pointer<const_char>, length: size_t, cb: napi_callback, data: void_p, result: Pointer<napi_value>): napi_status {
   from64('length')
+  from64('utf8name')
 
-  const f = emnapiCreateFunction(emnapiEnv, utf8name, length, cb, data)
-  const value = emnapiCtx.napiValueFromJsValue(f)
+  const name = utf8name && length ? emnapiString.UTF8ToString(utf8name as number, length) : ''
+  let dynamicExecution: boolean
+  if (constexpr('DYNAMIC_EXECUTION == 0')) {
+    dynamicExecution = false
+  } else {
+    dynamicExecution = true
+  }
+  const template = emnapiCtx.createFunctionTemplate(emnapiEnv, makeDynCall('ppp', 'cb'), data, name, dynamicExecution)
+  const value = emnapiCtx.napiValueFromJsValue(template.getFunction())
   from64('result')
 
   makeSetValue('result', 0, 'value', '*')
@@ -17,8 +25,6 @@ export function _emnapi_create_function (utf8name: Pointer<const_char>, length: 
 
 /** @__sig ipppppp */
 export function napi_create_function (env: napi_env, utf8name: Pointer<const_char>, length: size_t, cb: napi_callback, data: void_p, result: Pointer<napi_value>): napi_status {
-  let value: napi_value
-
   return $PREAMBLE!(env, (envObject) => {
     $CHECK_ARG!(envObject, result)
     $CHECK_ARG!(envObject, cb)
