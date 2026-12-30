@@ -1,4 +1,5 @@
 import type { Env } from './env'
+import type { HandleScope } from './HandleScope'
 import type { Isolate } from './Isolate'
 import { ObjectTemplate, findHolder, type CallHandlerConfig } from './ObjectTemplate'
 import { Template } from './Template'
@@ -84,17 +85,6 @@ export class FunctionTemplate extends Template {
     }
   }
 
-  private _prepareCall (receiver: object, newTarget: Function | undefined): void {
-    if (newTarget !== undefined) {
-      this.registerInstance(receiver)
-      return
-    }
-    const required = this.signature?.receiver
-    if (required && !required._instances?.has(receiver) && !required._instanceTemplate?.hasInstance(receiver)) {
-      throw new TypeError('Illegal invocation')
-    }
-  }
-
   setCallHandler (config: CallHandlerConfig): void {
     this.callHandler = config
   }
@@ -122,10 +112,27 @@ export class FunctionTemplate extends Template {
       return this._cached[0]
     }
     const { ctx, callback, v8FunctionCallback, data, signature, _instanceTemplate, callHandler, _env: env } = this
-    const invoke = (receiver: any, args: ArrayLike<any>, newTarget: Function | undefined) => {
-      const thiz = receiver == null ? ctx.features.getGlobalThis() : Object(receiver)
-      if (newTarget === undefined || !_instanceTemplate) {
-        this._prepareCall(thiz, newTarget)
+    const resolveHolder = !env && (callback || callHandler)
+    // Select scope cleanup and callback dispatch once to keep the wrapper small enough to inline.
+    const closeScope = env
+      ? (scope: HandleScope) => env.ctx.closeScope(env, scope)
+      : (scope: HandleScope) => ctx.closeScope(scope)
+    const call = callHandler
+      ? (scopeId: napi_callback_info) => invokeCallHandler(ctx, callHandler, scopeId)
+      : callback
+        ? (scopeId: napi_callback_info) => {
+            const ret = callback(scopeId, v8FunctionCallback)
+            return ret ? ctx.jsValueFromNapiValue(ret) : undefined
+          }
+        : undefined
+    const invoke = (thiz: any, args: ArrayLike<any>, newTarget: Function | undefined) => {
+      if (newTarget === undefined) {
+        const required = this.signature?.receiver
+        if (required && !required._instances?.has(thiz) && !required._instanceTemplate?.hasInstance(thiz)) {
+          throw new TypeError('Illegal invocation')
+        }
+      } else if (!_instanceTemplate) {
+        this.registerInstance(thiz)
       }
       const scope = env ? env.ctx.openScope(env) : ctx.openScope()
       const callbackInfo = scope.callbackInfo
@@ -137,56 +144,34 @@ export class FunctionTemplate extends Template {
         callbackInfo.data = callHandler ? callHandler.data : data
         callbackInfo.args = args
         callbackInfo.thiz = callbackThis
-        if (!env && (callback || callHandler)) {
+        if (resolveHolder) {
           callbackInfo.holder = signature ? callbackThis : findHolder(callbackThis, fn)
         }
         callbackInfo.fn = fn
         callbackInfo.newTarget = newTarget
-        if (callHandler) {
-          const ret = callHandler.callbackWrap(scope.id, callHandler.callback)
-          const retNumber = typeof ret === 'bigint' ? Number(ret) : ret
-          if (retNumber === 0) {
-            returnValue = 0
-          } else {
-            const value = ctx.jsValueFromNapiValue(ret)
-            returnValue = value === undefined && retNumber !== 1 && retNumber !== 2
-              ? retNumber >= 0x100000000 || typeof ret === 'bigint'
-                ? Math.trunc(Number(ret) / 0x100000000)
-                : Number(ret) >> 1
-              : value
-          }
-        } else if (callback) {
-          const ret = callback(scope.id, v8FunctionCallback)
-          returnValue = ret ? ctx.jsValueFromNapiValue(ret) : undefined
-        } else {
-          returnValue = callbackThis
-        }
+        returnValue = call ? call(scope.id) : callbackThis
       } catch (err) {
         if (err !== 'unwind') {
           if (env) throw err
           ctx.throwException(err)
         }
       } finally {
-        if (env) {
-          env.ctx.closeScope(env, scope)
-        } else {
-          ctx.closeScope(scope)
-        }
+        closeScope(scope)
       }
       if (!env && ctx.hasPendingException()) {
-        if (TryCatch.top) {
-          TryCatch.top.setError(ctx.getAndClearLastException())
-        } else {
-          throw ctx.getAndClearLastException()
-        }
+        forwardPendingException(ctx)
       }
       return returnValue
     }
 
     const fn: (...args: any[]) => any = this._constructorBehavior === 0
-      ? { [''] (this: any) { return invoke(this, arguments, undefined) } }['']
+      ? {
+          [''] (this: any) {
+            return invoke(normalizeReceiver(ctx, this), arguments, undefined)
+          }
+        }['']
       : this._createNamedFunction(invoke) ?? function (this: any) {
-        return invoke(this, arguments, new.target)
+        return invoke(normalizeReceiver(ctx, this), arguments, new.target)
       }
     if (typeof this.className === 'string') {
       ctx.features.setFunctionName?.(fn, this.className)
@@ -219,4 +204,32 @@ export class FunctionTemplate extends Template {
       return undefined
     }
   }
+}
+
+function invokeCallHandler (ctx: Isolate, handler: CallHandlerConfig, scopeId: napi_callback_info): any {
+  const ret = handler.callbackWrap(scopeId, handler.callback)
+  const retNumber = typeof ret === 'bigint' ? Number(ret) : ret
+  if (retNumber === 0) return 0
+
+  const value = ctx.jsValueFromNapiValue(ret)
+  if (value !== undefined || retNumber === 1 || retNumber === 2) return value
+
+  return retNumber >= 0x100000000 || typeof ret === 'bigint'
+    ? Math.trunc(retNumber / 0x100000000)
+    : retNumber >> 1
+}
+
+function forwardPendingException (ctx: Isolate): void {
+  const handler = TryCatch.top
+  const exception = ctx.getAndClearLastException()
+  if (handler) {
+    handler.setError(exception)
+  } else {
+    throw exception
+  }
+}
+
+function normalizeReceiver (ctx: Isolate, receiver: any): object {
+  if (receiver == null) return ctx.features.getGlobalThis()
+  return typeof receiver === 'object' || typeof receiver === 'function' ? receiver : Object(receiver)
 }
