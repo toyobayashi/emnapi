@@ -44,6 +44,19 @@ NAN_MODULE_INIT(Init) {
   Local<Function> thing = GetFunction(thingTemplate).ToLocalChecked();
   Nan::Set(target, New("Thing").ToLocalChecked(), thing).Check();
 
+  auto isolate = Isolate::GetCurrent();
+  auto context = isolate->GetCurrentContext();
+  auto earlyThing = thing->NewInstance(context).ToLocalChecked();
+  Nan::Set(target, New("earlyThing").ToLocalChecked(), earlyThing).Check();
+  auto signature = Signature::New(isolate, thingTemplate);
+  auto signedInspect = FunctionTemplate::New(
+      isolate, InspectCallback, New("signed-data").ToLocalChecked(), signature);
+  Nan::Set(target, New("signedInspect").ToLocalChecked(),
+           signedInspect->GetFunction(context).ToLocalChecked()).Check();
+  auto objectTemplate = ObjectTemplate::New(isolate, thingTemplate);
+  Nan::Set(target, New("templatedThing").ToLocalChecked(),
+           objectTemplate->NewInstance(context).ToLocalChecked()).Check();
+
   Local<ObjectTemplate> callableTemplate = New<ObjectTemplate>();
   callableTemplate->SetCallAsFunctionHandler(
       InspectCallback, New("callable-data").ToLocalChecked());

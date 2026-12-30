@@ -133,10 +133,22 @@ static napi_value ToString(napi_env env, napi_callback_info info) {
   return output;
 }
 
+static napi_value InstanceOf(napi_env env, napi_callback_info info) {
+  size_t argc = 2;
+  napi_value args[2];
+  NODE_API_CALL(env, napi_get_cb_info(env, info, &argc, args, NULL, NULL));
+  bool result;
+  NODE_API_CALL(env, napi_instanceof(env, args[0], args[1], &result));
+  napi_value value;
+  NODE_API_CALL(env, napi_get_boolean(env, result, &value));
+  return value;
+}
+
 EXTERN_C_START
 napi_value Init(napi_env env, napi_value exports) {
   napi_property_descriptor descriptors[] = {
     DECLARE_NODE_API_PROPERTY("asBool", AsBool),
+    DECLARE_NODE_API_PROPERTY("instanceOf", InstanceOf),
     DECLARE_NODE_API_PROPERTY("asInt32", AsInt32),
     DECLARE_NODE_API_PROPERTY("asUInt32", AsUInt32),
     DECLARE_NODE_API_PROPERTY("asInt64", AsInt64),

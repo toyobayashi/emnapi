@@ -112,7 +112,9 @@ export function _emnapi_async_init_js (async_resource: napi_value, async_resourc
   let resource: object | undefined
 
   if (async_resource) {
-    resource = Object(emnapiCtx.jsValueFromNapiValue(async_resource)!)
+    const value = emnapiCtx.jsValueFromNapiValue(async_resource)
+    if (value == null) return napi_status.napi_object_expected
+    resource = Object(value)
   }
 
   const name = emnapiCtx.jsValueFromNapiValue<string>(async_resource_name)!
@@ -181,16 +183,24 @@ export function napi_make_callback (env: napi_env, async_context: Pointer<int64_
       $CHECK_ARG!(envObject, argv)
     }
 
-    const v8recv = Object(emnapiCtx.jsValueFromNapiValue(recv)!)
+    const receiver = emnapiCtx.jsValueFromNapiValue(recv)
+    if (receiver == null) {
+      envObject.lastException.resetTo(new TypeError('Cannot convert undefined or null to object'))
+      return envObject.setLastError(napi_status.napi_object_expected)
+    }
+    const v8recv = Object(receiver)
     const v8func = emnapiCtx.jsValueFromNapiValue<any>(func)!
     if (typeof v8func !== 'function') {
       return envObject.setLastError(napi_status.napi_invalid_arg)
     }
 
-    from64('async_context')
-    const low = makeGetValue('async_context', 0, 'i32')
-    const high = makeGetValue('async_context', 4, 'i32')
-    const ctx = BigInt((low as number) >>> 0) | (BigInt(high) << BigInt(32))
+    let ctx = BigInt(0)
+    if (async_context) {
+      from64('async_context')
+      const low = makeGetValue('async_context', 0, 'i32')
+      const high = makeGetValue('async_context', 4, 'i32')
+      ctx = BigInt((low as number) >>> 0) | (BigInt(high) << BigInt(32))
+    }
 
     from64('argv')
     from64('argc')
@@ -201,7 +211,7 @@ export function napi_make_callback (env: napi_env, async_context: Pointer<int64_
       arr[i] = emnapiCtx.jsValueFromNapiValue(argVal)!
     }
     const ret = emnapiNodeBinding.napi.makeCallback(ctx, v8recv, v8func, arr)
-    if (ret.error) {
+    if (Object.prototype.hasOwnProperty.call(ret, 'error')) {
       throw ret.error
     }
 

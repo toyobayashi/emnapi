@@ -13,7 +13,6 @@
     "./pthread.ts",
     "./init.ts",
     "./async.ts",
-    "./miscellaneous.ts",
     "./string.ts",
     "./memory.ts",
     "./scope.d.ts",

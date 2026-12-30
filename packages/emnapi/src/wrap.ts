@@ -1,8 +1,8 @@
 import { emnapiCtx, emnapiEnv } from 'emnapi:shared'
 import { wasmMemory } from 'emscripten:runtime'
-import { from64, POINTER_SIZE, makeGetValue, POINTER_WASM_TYPE, makeSetValue } from 'emscripten:parse-tools'
+import { from64, POINTER_SIZE, makeDynCall, makeGetValue, POINTER_WASM_TYPE, makeSetValue } from 'emscripten:parse-tools'
 import { emnapiString } from './string'
-import { emnapiCreateFunction, emnapiDefineProperty, emnapiWrap, emnapiUnwrap, emnapiGetHandle } from './internal'
+import { emnapiDefineProperty, emnapiWrap, emnapiUnwrap, emnapiGetHandle } from './internal'
 import { $CHECK_ARG, $CHECK_ENV, $CHECK_ENV_NOT_IN_GC, $GET_RETURN_STATUS, $PREAMBLE } from './macro'
 
 /**
@@ -35,11 +35,17 @@ export function napi_define_class (
     if (!((length >= -1 && length <= 2147483647) || length === 4294967295) || (!utf8name)) {
       return envObject.setLastError(napi_status.napi_invalid_arg)
     }
-    const instances = new WeakSet<object>()
-    const F = emnapiCreateFunction(envObject, utf8name, length, constructor, callback_data,
-      ({ thiz, newTarget }) => {
-        if (newTarget) instances.add(thiz)
-      })
+    from64('utf8name')
+    const className = length ? emnapiString.UTF8ToString(utf8name as number, length) : ''
+    let dynamicExecution: boolean
+    if (constexpr('DYNAMIC_EXECUTION == 0')) {
+      dynamicExecution = false
+    } else {
+      dynamicExecution = true
+    }
+    const template = emnapiCtx.createFunctionTemplate(envObject, makeDynCall('ppp', 'constructor'), callback_data, className, dynamicExecution)
+    const F = template.getFunction()
+    let signature: Signature | undefined
 
     let propertyName: string | symbol
 
@@ -71,7 +77,10 @@ export function napi_define_class (
         emnapiDefineProperty(envObject, F, propertyName, method, getter, setter, value, attributes, data)
         continue
       }
-      emnapiDefineProperty(envObject, F.prototype, propertyName, method, getter, setter, value, attributes, data, instances)
+      if (method && !getter && !setter) {
+        signature ??= emnapiCtx.isolate.createSignature(template)
+      }
+      emnapiDefineProperty(envObject, F.prototype, propertyName, method, getter, setter, value, attributes, data, signature)
     }
 
     valueHandleId = emnapiCtx.napiValueFromJsValue(F)
@@ -110,16 +119,16 @@ export function napi_type_tag_object (env: napi_env, object: napi_value, type_ta
     if (!object) {
       return envObject.setLastError(!envObject.lastException.isEmpty() ? napi_status.napi_pending_exception : napi_status.napi_invalid_arg)
     }
-    const value = emnapiCtx.jsValueFromNapiValue(object)!
-    const type = typeof value
-    if (!((type === 'object' && value !== null) || type === 'function')) {
-      return envObject.setLastError(!envObject.lastException.isEmpty() ? napi_status.napi_pending_exception : napi_status.napi_object_expected)
+    const value = emnapiCtx.jsValueFromNapiValue(object)
+    if (value == null) {
+      envObject.lastException.resetTo(new TypeError('Cannot convert undefined or null to object'))
+      return envObject.setLastError(napi_status.napi_object_expected)
     }
     from64('type_tag')
     if (!type_tag) {
       return envObject.setLastError(!envObject.lastException.isEmpty() ? napi_status.napi_pending_exception : napi_status.napi_invalid_arg)
     }
-    const binding = envObject.getObjectBinding(value)
+    const binding = envObject.getObjectBinding(Object(value))
     if (binding.tag !== null) {
       return envObject.setLastError(!envObject.lastException.isEmpty() ? napi_status.napi_pending_exception : napi_status.napi_invalid_arg)
     }
@@ -142,10 +151,10 @@ export function napi_check_object_type_tag (env: napi_env, object: napi_value, t
     if (!object) {
       return envObject.setLastError(!envObject.lastException.isEmpty() ? napi_status.napi_pending_exception : napi_status.napi_invalid_arg)
     }
-    const value = emnapiCtx.jsValueFromNapiValue(object)!
-    const type = typeof value
-    if (!((type === 'object' && value !== null) || type === 'function')) {
-      return envObject.setLastError(!envObject.lastException.isEmpty() ? napi_status.napi_pending_exception : napi_status.napi_object_expected)
+    const value = emnapiCtx.jsValueFromNapiValue(object)
+    if (value == null) {
+      envObject.lastException.resetTo(new TypeError('Cannot convert undefined or null to object'))
+      return envObject.setLastError(napi_status.napi_object_expected)
     }
     if (!type_tag) {
       return envObject.setLastError(!envObject.lastException.isEmpty() ? napi_status.napi_pending_exception : napi_status.napi_invalid_arg)
@@ -153,7 +162,7 @@ export function napi_check_object_type_tag (env: napi_env, object: napi_value, t
     if (!result) {
       return envObject.setLastError(!envObject.lastException.isEmpty() ? napi_status.napi_pending_exception : napi_status.napi_invalid_arg)
     }
-    const binding = envObject.getObjectBinding(value)
+    const binding = envObject.getObjectBinding(Object(value))
     if (binding.tag !== null) {
       from64('type_tag')
       const tag = binding.tag

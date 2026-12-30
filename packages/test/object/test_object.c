@@ -740,6 +740,37 @@ CheckTypeTag(napi_env env, napi_callback_info info) {
   return js_result;
 }
 
+static napi_value TestSetPrototypeStatus(napi_env env, napi_callback_info info) {
+  size_t argc = 2;
+  napi_value args[2];
+  NODE_API_CALL(env, napi_get_cb_info(env, info, &argc, args, NULL, NULL));
+
+  napi_status status = node_api_set_prototype(env, args[0], args[1]);
+  napi_value result;
+  NODE_API_CALL(env, napi_create_int32(env, status, &result));
+  return result;
+}
+
+static napi_value WrapMarker(napi_env env, napi_callback_info info) {
+  size_t argc = 1;
+  napi_value object;
+  static int marker;
+  NODE_API_CALL(env, napi_get_cb_info(env, info, &argc, &object, NULL, NULL));
+  NODE_API_CALL(env, napi_wrap(env, object, &marker, NULL, NULL, NULL));
+  return NULL;
+}
+
+static napi_value UnwrapMarker(napi_env env, napi_callback_info info) {
+  size_t argc = 1;
+  napi_value object;
+  void* marker;
+  NODE_API_CALL(env, napi_get_cb_info(env, info, &argc, &object, NULL, NULL));
+  NODE_API_CALL(env, napi_unwrap(env, object, &marker));
+  napi_value result;
+  NODE_API_CALL(env, napi_get_boolean(env, marker != NULL, &result));
+  return result;
+}
+
 static napi_value TestCreateObjectWithProperties(napi_env env,
                                                  napi_callback_info info) {
   napi_value names[3];
@@ -765,6 +796,22 @@ static napi_value TestCreateObjectWithProperties(napi_env env,
                 node_api_create_object_with_properties(
                     env, null_prototype, names, values, 3, &result));
 
+  return result;
+}
+
+static napi_value TestCreateObjectWithProtoKey(napi_env env,
+                                               napi_callback_info info) {
+  size_t argc = 2;
+  napi_value args[2];
+  NODE_API_CALL(env, napi_get_cb_info(env, info, &argc, args, NULL, NULL));
+
+  napi_value name;
+  NODE_API_CALL(env, napi_create_string_utf8(env, "__proto__", NAPI_AUTO_LENGTH,
+                                            &name));
+  napi_value result;
+  NODE_API_CALL(env,
+      node_api_create_object_with_properties(env, args[0], &name, &args[1],
+                                             1, &result));
   return result;
 }
 
@@ -848,8 +895,13 @@ napi_value Init(napi_env env, napi_value exports) {
     DECLARE_NODE_API_PROPERTY("TestGetProperty", TestGetProperty),
     DECLARE_NODE_API_PROPERTY("TestFreeze", TestFreeze),
     DECLARE_NODE_API_PROPERTY("TestSeal", TestSeal),
+    DECLARE_NODE_API_PROPERTY("TestSetPrototypeStatus", TestSetPrototypeStatus),
+    DECLARE_NODE_API_PROPERTY("WrapMarker", WrapMarker),
+    DECLARE_NODE_API_PROPERTY("UnwrapMarker", UnwrapMarker),
     DECLARE_NODE_API_PROPERTY("TestCreateObjectWithProperties",
                               TestCreateObjectWithProperties),
+    DECLARE_NODE_API_PROPERTY("TestCreateObjectWithProtoKey",
+                              TestCreateObjectWithProtoKey),
     DECLARE_NODE_API_PROPERTY("TestCreateObjectWithPropertiesEmpty",
                               TestCreateObjectWithPropertiesEmpty),
     DECLARE_NODE_API_PROPERTY("TestCreateObjectWithCustomPrototype",

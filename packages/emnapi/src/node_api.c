@@ -1,9 +1,52 @@
 #include "node_api.h"
-#include "emnapi_internal.h"
+#include "node_api_internals.h"
 
 struct uv_loop_s* uv_default_loop(void);
 
 EXTERN_C_START
+
+static node_api_base_env__* node_api_env__cdtor(node_api_base_env__* self) {
+  node_api_env__* env = (node_api_env__*) self;
+  free(env->filename);
+  return node_api_base_env__cdtor(self);
+}
+
+static void node_api_env__ddtor(node_api_base_env__* self) {
+  node_api_env__cdtor(self);
+  free(self);
+}
+
+static struct node_api_base_env__vtable node_api_env__vtable_instance = {
+  .offset_to_top = 0,
+  .type_info = NULL,
+  .cdtor = node_api_env__cdtor,
+  .ddtor = node_api_env__ddtor,
+};
+
+// The environment takes ownership of filename.
+static inline node_api_env__* node_api_env__ctor(node_api_env__* env,
+                                                 char* filename) {
+  node_api_base_env__ctor((node_api_base_env__*) env);
+  env->vptr = &node_api_env__vtable_instance.cdtor;
+  env->filename = filename;
+  return env;
+}
+
+__attribute__((visibility("default")))
+node_api_env__* emnapi_create_env(char* filename) {
+  node_api_env__* env = (node_api_env__*) calloc(1, sizeof(node_api_env__));
+  if (env == NULL) {
+    free(filename);
+    return NULL;
+  }
+
+  return node_api_env__ctor(env, filename);
+}
+
+__attribute__((visibility("default")))
+void emnapi_delete_env(node_api_env__* env) {
+  node_api_env__ddtor((node_api_base_env__*) env);
+}
 
 EMNAPI_INTERNAL_EXTERN void _emnapi_get_node_version(uint32_t* major,
                                      uint32_t* minor,
@@ -36,30 +79,13 @@ napi_status napi_get_uv_event_loop(node_api_basic_env env,
   return napi_clear_last_error(env);
 }
 
-EMNAPI_INTERNAL_EXTERN int _emnapi_get_filename(node_api_basic_env env, char* buf, int len);
-
 napi_status node_api_get_module_file_name(node_api_basic_env env,
                                           const char** result) {
   CHECK_ENV(env);
   CHECK_ARG(env, result);
 
-  static char* filename = NULL;
-  static const char* empty_string = "";
-
-  if (filename != NULL) {
-    free(filename);
-    filename = NULL;
-  }
-
-  int len = _emnapi_get_filename(env, NULL, 0);
-  if (len == 0) {
-    *result = empty_string;
-  } else {
-    filename = (char*) malloc(len + 1);
-    len = _emnapi_get_filename(env, filename, len + 1);
-    *(filename + len) = '\0';
-    *result = filename;
-  }
+  const char* filename = node_api_base_env__get_filename(EMNAPI_AS_NODE_API_ENV(env));
+  *result = filename != NULL ? filename : "";
 
   return napi_clear_last_error(env);
 }

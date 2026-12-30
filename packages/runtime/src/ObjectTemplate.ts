@@ -81,7 +81,6 @@ export interface CallHandlerConfig {
 
 /** @public */
 export class ObjectTemplate extends Template {
-  private _constructorTemplate?: { getFunction: () => { prototype: object } }
   public Ctor: any
 
   public internalFieldCount: number = 0
@@ -95,11 +94,13 @@ export class ObjectTemplate extends Template {
   constructor (
     ctx: Isolate,
     Ctor?: any,
-    constructorTemplate?: { getFunction: () => { prototype: object } }
+    private readonly _constructorTemplate?: {
+      getFunction: () => { prototype: object }
+      registerInstance?: (instance: object) => void
+    }
   ) {
     super(ctx)
     this.Ctor = Ctor ?? Object
-    this._constructorTemplate = constructorTemplate
   }
 
   setNativeDataProperty (
@@ -142,6 +143,11 @@ export class ObjectTemplate extends Template {
 
   setInternalFieldCount (value: number) {
     this.internalFieldCount = value
+  }
+
+  /** @internal */
+  hasInstance (instance: object): boolean {
+    return this._instances.has(instance)
   }
 
   setNamedPropertyHandler (config: PropertyHandlerConfig): void {
@@ -460,6 +466,7 @@ export class ObjectTemplate extends Template {
       Object.setPrototypeOf(instance, this._constructorTemplate.getFunction().prototype)
     }
     instance = this.applyToInstance(instance)
+    this._constructorTemplate?.registerInstance?.(instance)
     return instance
   }
 }

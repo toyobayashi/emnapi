@@ -9,12 +9,13 @@ export class Signature {
 
   public constructor (receiver: FunctionTemplate | undefined) {
     this.receiver = receiver
+    receiver?.enableInstanceTracking()
   }
 }
 
 /** @public */
 export class FunctionTemplate extends Template {
-  public callback: (info: napi_callback_info, v8FunctionCallback: Ptr) => Ptr
+  public callback: ((info: napi_callback_info, v8FunctionCallback: Ptr) => Ptr) | undefined
   public v8FunctionCallback: Ptr
   public data: any
   public className: string | undefined
@@ -24,13 +25,16 @@ export class FunctionTemplate extends Template {
   private _instanceTemplate: ObjectTemplate | undefined
   private _prototypeTemplate: ObjectTemplate | undefined
   private _cached: [((...args: any[]) => any) | undefined]
+  private _instances: WeakSet<object> | undefined
+  private _trackInstances: boolean
 
   constructor (
     ctx: Isolate,
-    callback: (info: napi_callback_info, v8FunctionCallback: Ptr) => Ptr,
+    callback: ((info: napi_callback_info, v8FunctionCallback: Ptr) => Ptr) | undefined,
     v8FunctionCallback: Ptr,
     data: any,
-    signature?: Signature
+    signature?: Signature,
+    private readonly _functionFactory?: (template: FunctionTemplate) => (...args: any[]) => any
   ) {
     super(ctx)
     this.ctx = ctx
@@ -41,6 +45,32 @@ export class FunctionTemplate extends Template {
     this.signature = signature
     this.callHandler = undefined
     this._cached = [undefined]
+    // A V8 API caller can create a signature after constructing instances.
+    this._trackInstances = !_functionFactory
+  }
+
+  /** @internal */
+  enableInstanceTracking (): void {
+    this._trackInstances = true
+  }
+
+  /** @internal */
+  registerInstance (receiver: object): void {
+    if (this._trackInstances) {
+      (this._instances ??= new WeakSet()).add(receiver)
+    }
+  }
+
+  /** @internal */
+  prepareCall (receiver: object, newTarget: Function | undefined): void {
+    if (newTarget !== undefined) {
+      this.registerInstance(receiver)
+      return
+    }
+    const required = this.signature?.receiver
+    if (required && !required._instances?.has(receiver) && !required._instanceTemplate?.hasInstance(receiver)) {
+      throw new TypeError('Illegal invocation')
+    }
   }
 
   setCallHandler (config: CallHandlerConfig): void {
@@ -69,20 +99,31 @@ export class FunctionTemplate extends Template {
     if (this._cached[0]) {
       return this._cached[0]
     }
+    const fn = this._functionFactory ? this._functionFactory(this) : this._createV8Function()
+    if (typeof this.className === 'string') {
+      this.ctx.features.setFunctionName?.(fn, this.className)
+    }
+    if (this._prototypeTemplate) {
+      this._prototypeTemplate.applyToInstance(fn.prototype)
+    }
+    this._addPropertiesToInstance(fn)
+    this._cached[0] = fn
+    return fn
+  }
+
+  private _createV8Function () {
+    const template = this
     const { ctx, callback, v8FunctionCallback, data, signature, _instanceTemplate } = this
     const callHandler = this.callHandler
     function _ (this: any) {
-      if (signature && signature.receiver) {
-        const f = signature.receiver.getFunction()
-        if (!(this instanceof f)) {
-          throw new TypeError('Illegal invocation')
-        }
+      const newTarget = new.target
+      if (newTarget === undefined || !_instanceTemplate) {
+        template.prepareCall(this, newTarget)
       }
       const scope = ctx.openScope()
       const callbackInfo = scope.callbackInfo
       let returnValue: any
       try {
-        const newTarget = new.target
         const callbackThis = _instanceTemplate && newTarget !== undefined
           ? _instanceTemplate.applyToInstance(this)
           : this
@@ -128,14 +169,6 @@ export class FunctionTemplate extends Template {
       }
       return returnValue
     }
-    if (typeof this.className === 'string') {
-      this.ctx.features.setFunctionName?.(_, this.className)
-    }
-    if (this._prototypeTemplate) {
-      this._prototypeTemplate.applyToInstance(_.prototype)
-    }
-    this._addPropertiesToInstance(_)
-    this._cached[0] = _
     return _
   }
 }

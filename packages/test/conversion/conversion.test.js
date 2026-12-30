@@ -12,6 +12,18 @@ module.exports = load('conversion').then(test => {
 
   const testSym = Symbol('test')
 
+  assert.strictEqual(test.instanceOf([], Array), true)
+  assert.throws(() => test.instanceOf({}, {}), { code: 'ERR_NAPI_CONS_FUNCTION' })
+  assert.throws(() => test.instanceOf({}, null), TypeError)
+  const instanceError = new Error('hasInstance')
+  const constructor = new Proxy(function () {}, {
+    get (target, key, receiver) {
+      if (key === Symbol.hasInstance) throw instanceError
+      return Reflect.get(target, key, receiver)
+    }
+  })
+  assert.throws(() => test.instanceOf({}, constructor), error => error === instanceError)
+
   assert.strictEqual(test.asBool(false), false)
   assert.strictEqual(test.asBool(true), true)
   assert.throws(() => test.asBool(undefined), boolExpected)
@@ -110,6 +122,9 @@ module.exports = load('conversion').then(test => {
   assert.ok(Number.isNaN(test.toNumber({})))
   assert.ok(Number.isNaN(test.toNumber(undefined)))
   assert.throws(() => test.toNumber(testSym), TypeError)
+  assert.throws(() => test.toNumber(1n), TypeError)
+  assert.throws(() => test.toNumber(Object(1n)), TypeError)
+  assert.throws(() => test.toNumber({ valueOf: () => 1n }), TypeError)
 
   assert.deepStrictEqual({}, test.toObject({}))
   assert.deepStrictEqual({ test: 1 }, test.toObject({ test: 1 }))

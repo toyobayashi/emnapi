@@ -20,7 +20,14 @@ export function napi_run_script (env: napi_env, script: napi_value, result: Poin
         return envObject.setLastError(napi_status.napi_string_expected)
       }
       const g = emnapiCtx.jsValueFromNapiValue<typeof globalThis>(Constant.GLOBAL)!
-      const ret = g.eval(v8Script)
+      let ret: unknown
+      try {
+        const compileScript = emnapiCtx.features.compileScript
+        ret = compileScript ? compileScript(v8Script)() : g.eval(v8Script)
+      } catch (err) {
+        envObject.lastException.resetTo(err)
+        return envObject.setLastError(napi_status.napi_generic_failure)
+      }
       from64('result')
 
       value = emnapiCtx.napiValueFromJsValue(ret)

@@ -413,8 +413,7 @@ module.exports = loadPromise.then(async binding => {
         data: BYTE_OFFSET
       })
 
-      // the routed path (napi_is_dataview is realm-local -> false -> typed
-      // array info) covers the tag-rule half
+      // The routed path relies on napi_is_dataview across realms.
       const crossDataView = vm.runInNewContext('new DataView(buffer, BYTE_OFFSET, LEN)', realm)
       const rDataView = binding.getInfoOutputs(crossDataView)
       assert.strictEqual(rDataView.length, LEN)
@@ -426,8 +425,7 @@ module.exports = loadPromise.then(async binding => {
         data: BYTE_OFFSET
       })
 
-      // and napi_get_dataview_info itself must accept the cross-realm DataView
-      // (unconditional entry, no realm-local instanceof guard)
+      // Also call napi_get_dataview_info directly, bypassing the predicate.
       const rDirect = binding.getDataViewInfoOutputs(crossDataView)
       assert.strictEqual(rDirect.status, 0 /* napi_ok */)
       assert.strictEqual(rDirect.length, LEN)

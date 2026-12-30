@@ -1,5 +1,5 @@
 import { convertInPlace, EscapableHandleScope, type HandleScope, type ICallbackInfo } from './HandleScope'
-import { Env, EnvNativeBridge, NodeEnv } from './env'
+import { Env, EnvNativeBridge, NodeEnv, type IReferenceBinding } from './env'
 import {
   version,
   NODE_API_SUPPORTED_VERSION_MAX,
@@ -18,6 +18,7 @@ import { ArrayStore } from './Store'
 import { TrackedFinalizer } from './TrackedFinalizer'
 import { Isolate, type IsolateOptions } from './Isolate'
 import type { External } from './External'
+import { FunctionTemplate, type Signature } from './FunctionTemplate'
 
 export type CleanupHookCallbackFunction = number | ((arg: number) => void)
 
@@ -26,7 +27,8 @@ const callbackWrapper = (envObject: Env, callback: (env: Env) => napi_value) => 
   return (!napiValue) ? undefined : envObject.ctx.jsValueFromNapiValue(napiValue)!
 }
 
-const withScope = (envObject: Env, thiz: any, args: ArrayLike<any>, data: number | bigint, fn: Function, newTarget: Function | undefined, wrapper: (envObject: Env, callback: (env: Env) => napi_value) => any, callback: (env: Env) => napi_value) => {
+const withScope = (envObject: Env, thiz: any, args: ArrayLike<any>, data: number | bigint, fn: Function, newTarget: Function | undefined, wrapper: (envObject: Env, callback: (env: Env) => napi_value) => any, callback: (env: Env) => napi_value, template?: FunctionTemplate) => {
+  template?.prepareCall(thiz, newTarget)
   const scope = envObject.ctx.openScope(envObject)
   const callbackInfo = scope.callbackInfo
   callbackInfo.data = data
@@ -230,6 +232,8 @@ export class Context {
 
   public readonly features: Features
   public readonly isolate: Isolate
+  /** @internal */
+  public readonly objectBindings = new WeakMap<object, IReferenceBinding>()
 
   public constructor (options?: ContextOptions) {
     this.isolate = new Isolate(options)
@@ -383,22 +387,33 @@ export class Context {
     return env
   }
 
+  /** @internal */
+  public createFunctionTemplate (
+    envObject: Env,
+    napiCallback: (env: napi_env, info: napi_callback_info) => void_p,
+    data: number | bigint,
+    name: string,
+    dynamicExecution: boolean,
+    signature?: Signature
+  ): FunctionTemplate {
+    return new FunctionTemplate(this.isolate, undefined, 0, undefined, signature,
+      (template) => this.createFunction(envObject, napiCallback, data, name, dynamicExecution, template))
+  }
+
   public createFunction (
     envObject: Env,
     napiCallback: (env: napi_env, info: napi_callback_info) => void_p,
     data: number | bigint,
     name: string,
     dynamicExecution: boolean,
-    prepareCall?: (info: ICallbackInfo) => void
+    template?: FunctionTemplate
   ) {
     if (envObject.ctx !== this) {
       throw new Error(`The napi_env (${envObject.address}) is not created by this context`)
     }
 
     const callback = (envObject: Env) => {
-      const scope = envObject.ctx.getCurrentScope()
-      prepareCall?.(scope.callbackInfo)
-      return napiCallback(envObject.address, scope.id)
+      return napiCallback(envObject.address, envObject.ctx.getCurrentScope()!.id)
     }
 
     // A function called "arguments" cannot refer to itself by name inside its body.
@@ -407,19 +422,20 @@ export class Context {
       const prefix = name.startsWith('$') ? '_' : '$'
       try {
         const makeWrapper = this.features.makeDynamicFunction(
-          `${prefix}withScope`, `${prefix}envObject`, `${prefix}data`, `${prefix}callbackWrapper`, `${prefix}callback`,
+          `${prefix}withScope`, `${prefix}envObject`, `${prefix}data`, `${prefix}callbackWrapper`, `${prefix}callback`, `${prefix}template`,
           `return function ${name}() {
-            return ${prefix}withScope(${prefix}envObject, this, arguments, ${prefix}data, ${name}, new.target, ${prefix}callbackWrapper, ${prefix}callback);
+            return ${prefix}withScope(${prefix}envObject, this, arguments, ${prefix}data, ${name}, new.target, ${prefix}callbackWrapper, ${prefix}callback, ${prefix}template);
           };`
         )
-        return makeWrapper(withScope, envObject, data, callbackWrapper, callback) as Function
+        return makeWrapper(withScope, envObject, data, callbackWrapper, callback, template) as (...args: any[]) => any
       } catch (_) {
         // Fall back to a static wrapper when dynamic function creation fails.
       }
     }
 
     const makeStaticWrapper = () => function (this: any) {
-      return withScope(envObject, this, arguments, data, fn, new.target, callbackWrapper, callback)
+      const receiver = this == null ? envObject.ctx.features.getGlobalThis() : Object(this)
+      return withScope(envObject, receiver, arguments, data, fn, new.target, callbackWrapper, callback, template)
     }
     const fn = makeStaticWrapper()
     if (name) {

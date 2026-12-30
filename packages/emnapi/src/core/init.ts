@@ -1,5 +1,6 @@
 /* eslint-disable @stylistic/indent */
 import { POINTER_SIZE, from64, makeDynCall, makeSetValue, to64 } from 'emscripten:parse-tools'
+import { emnapiString } from '../string'
 
 export interface InitOptions {
   instance: WebAssembly.Instance
@@ -54,7 +55,7 @@ export var wasmTable: WebAssembly.Table
 
 export var _malloc: (size: number | bigint) => void_p
 export var _free: (ptr: void_p) => void
-export var _emnapi_create_env: () => void_p
+export var _emnapi_create_env: (filename: void_p) => void_p
 export var _emnapi_delete_env: (ptr: void_p) => void
 
 export function abort (msg?: string): never {
@@ -129,7 +130,7 @@ export var addonModule: IAddonModule = {
     if (typeof exports.free !== 'function') throw new TypeError('free is not exported')
     _malloc = exports.malloc as (size: number | bigint) => void_p
     _free = exports.free as (ptr: void_p) => void
-    _emnapi_create_env = exports.emnapi_create_env as () => void_p
+    _emnapi_create_env = exports.emnapi_create_env as typeof _emnapi_create_env
     _emnapi_delete_env = exports.emnapi_delete_env as (ptr: void_p) => void
 
     if (!addonModule.childThread) {
@@ -195,7 +196,10 @@ export var addonModule: IAddonModule = {
           moduleApiVersion,
           {
             address: () => {
-              let address = _emnapi_create_env() as number
+              const filename = addonModule.filename
+              const filenamePtr = filename ? emnapiString.allocateUTF8(filename) : 0
+              if (filename && !filenamePtr) throw new Error('Failed to allocate env filename')
+              let address = _emnapi_create_env(to64('filenamePtr')) as number
               from64('address')
               if (!address) {
                 throw new Error('Failed to create env')

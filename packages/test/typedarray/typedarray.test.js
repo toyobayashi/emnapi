@@ -84,6 +84,16 @@ module.exports = load('typedarray').then(test_typedarray => {
     assert.ok(test_typedarray.IsDetached(buffer.buffer))
     assert.strictEqual(buffer.length, 0)
   })
+  assert.strictEqual(test_typedarray.GetTypedArrayLength(new Uint16Array(4)), 4)
+  assert.throws(() => test_typedarray.GetTypedArrayLength(new DataView(new ArrayBuffer(8))),
+    /Invalid argument/)
+
+  {
+    const view = new DataView(new ArrayBuffer(8))
+    Object.setPrototypeOf(view, null)
+    assert.throws(() => test_typedarray.CreateTypedArray(view, 4), /typedarray/)
+  }
+
   {
     const buffer = test_typedarray.External()
     assert.ok(externalResult instanceof Int8Array)
@@ -100,6 +110,13 @@ module.exports = load('typedarray').then(test_typedarray => {
   {
     const buffer = new ArrayBuffer(128)
     assert.ok(!test_typedarray.IsDetached(buffer))
+    assert.strictEqual(test_typedarray.IsDetachedWithPendingException(buffer), false)
+  }
+
+  {
+    const buffer = test_typedarray.EmptyExternalArrayBuffer()
+    assert.strictEqual(test_typedarray.IsDetached(buffer), false)
+    assert.strictEqual(new Uint8Array(buffer).length, 0)
   }
 
   {

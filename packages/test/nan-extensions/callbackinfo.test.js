@@ -50,5 +50,17 @@ module.exports = {
     assert.strictEqual(inherited.data, 'prototype-data')
     assert.strictEqual(inherited.construct, false)
     assert.strictEqual(inherited.newTarget, undefined)
+
+    const { Thing, earlyThing, signedInspect, templatedThing } = binding
+    class Subclass extends Thing {}
+    const detached = Object.setPrototypeOf(new Thing(), null)
+    for (const instance of [thing, earlyThing, templatedThing, new Subclass(), detached]) {
+      const result = signedInspect.call(instance)
+      assert.strictEqual(result.this, instance)
+      assert.strictEqual(result.data, 'signed-data')
+    }
+    assert.throws(() => signedInspect.call(Object.create(Thing.prototype)), /Illegal invocation/)
+    assert.throws(() => signedInspect.call(new Proxy(thing, {})), /Illegal invocation/)
+    assert.strictEqual(new signedInspect().construct, true)
   }
 }

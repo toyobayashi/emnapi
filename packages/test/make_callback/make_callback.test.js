@@ -35,6 +35,15 @@ module.exports = load('make_callback', { nodeBinding: require('@emnapi/node-bind
   assert.strictEqual(makeCallback(resource, this,
     common.mustCall(myMultiArgFunc), 1, 2, 3), 42)
 
+  assert.throws(() => makeCallback(resource, null, common.mustNotCall()), TypeError)
+  assert.throws(() => makeCallback(null, resource, common.mustNotCall()), /An object was expected/)
+  assert.throws(() => makeCallback(undefined, resource, common.mustNotCall()), /An object was expected/)
+
+  assert.strictEqual(binding.makeCallbackWithoutContext(resource, common.mustCall(function (value) {
+    assert.strictEqual(this, resource)
+    return value
+  }), 42), 42)
+
   // TODO(node-api): napi_make_callback needs to support
   // strings passed for the func argument
   //
@@ -83,4 +92,8 @@ module.exports = load('make_callback', { nodeBinding: require('@emnapi/node-bind
   }
 
   assert.strictEqual(makeCallback(resource, process, forward, endpoint), Object)
+
+  for (const error of [0, undefined, false, null, '']) {
+    assert.strictEqual(binding.captureCallbackException(() => { throw error }), error)
+  }
 })

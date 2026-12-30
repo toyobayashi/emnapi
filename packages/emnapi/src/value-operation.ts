@@ -70,12 +70,16 @@ export function napi_coerce_to_number (env: napi_env, value: napi_value, result:
     $CHECK_ARG!(envObject, value)
     $CHECK_ARG!(envObject, result)
     const jsValue = emnapiCtx.jsValueFromNapiValue(value)!
-    if (typeof jsValue === 'bigint') {
-      throw new TypeError('Cannot convert a BigInt value to a number')
+    let number: number
+    try {
+      number = +jsValue
+    } catch (err) {
+      envObject.lastException.resetTo(err)
+      return envObject.setLastError(napi_status.napi_number_expected)
     }
     from64('result')
 
-    v = emnapiCtx.napiValueFromJsValue(Number(jsValue))
+    v = emnapiCtx.napiValueFromJsValue(number)
     makeSetValue('result', 0, 'v', '*')
     return $GET_RETURN_STATUS!(envObject)
   })
@@ -90,7 +94,8 @@ export function napi_coerce_to_object (env: napi_env, value: napi_value, result:
     $CHECK_ARG!(envObject, result)
     const jsValue = emnapiCtx.jsValueFromNapiValue(value)!
     if (jsValue == null) {
-      throw new TypeError('Cannot convert undefined or null to object')
+      envObject.lastException.resetTo(new TypeError('Cannot convert undefined or null to object'))
+      return envObject.setLastError(napi_status.napi_object_expected)
     }
     from64('result')
 
@@ -129,13 +134,25 @@ export function napi_instanceof (env: napi_env, object: napi_value, constructor:
     $CHECK_ARG!(envObject, constructor)
     from64('result')
     makeSetValue('result', 0, '0', 'i8')
-    const ctor = emnapiCtx.jsValueFromNapiValue(constructor)!
+    const ctor = emnapiCtx.jsValueFromNapiValue(constructor)
+    if (ctor == null) {
+      envObject.lastException.resetTo(new TypeError('Cannot convert undefined or null to object'))
+      return envObject.setLastError(napi_status.napi_object_expected)
+    }
     if (typeof ctor !== 'function') {
+      const error = Object.assign(new TypeError('Constructor must be a function'), {
+        code: 'ERR_NAPI_CONS_FUNCTION'
+      })
+      envObject.lastException.resetTo(error)
       return envObject.setLastError(napi_status.napi_function_expected)
     }
-    const val = emnapiCtx.jsValueFromNapiValue(object)!
-    const ret = val instanceof ctor
-    r = ret ? 1 : 0
+    const val = emnapiCtx.jsValueFromNapiValue(object)
+    try {
+      r = val instanceof ctor ? 1 : 0
+    } catch (err) {
+      envObject.lastException.resetTo(err)
+      return envObject.setLastError(napi_status.napi_generic_failure)
+    }
     makeSetValue('result', 0, 'r', 'i8')
     return $GET_RETURN_STATUS!(envObject)
   })
@@ -188,7 +205,11 @@ export function napi_is_date (env: napi_env, value: napi_value, result: Pointer<
   const h = emnapiCtx.jsValueFromNapiValue(value)!
   from64('result')
 
-  const r = h instanceof Date ? 1 : 0
+  let r = 0
+  try {
+    Date.prototype.getTime.call(h)
+    r = 1
+  } catch (_) {}
   makeSetValue('result', 0, 'r', 'i8')
   return envObject.clearLastError()
 }
@@ -214,7 +235,8 @@ export function napi_is_typedarray (env: napi_env, value: napi_value, result: Po
   const h = emnapiCtx.jsValueFromNapiValue(value)!
   from64('result')
 
-  const r = (ArrayBuffer.isView(h)) && !(h instanceof DataView) ? 1 : 0
+  const intrinsics = emnapiExternalMemory.intrinsics
+  const r = intrinsics.isView(h) && intrinsics.typedArray.tag.call(h) !== undefined ? 1 : 0
   makeSetValue('result', 0, 'r', 'i8')
   return envObject.clearLastError()
 }
@@ -227,8 +249,7 @@ export function napi_is_buffer (env: napi_env, value: napi_value, result: Pointe
   const h = emnapiCtx.jsValueFromNapiValue(value)!
   from64('result')
 
-  const Buffer = emnapiCtx.features.Buffer
-  const r = (ArrayBuffer.isView(h) || (typeof Buffer === 'function' && Buffer.isBuffer(h))) ? 1 : 0
+  const r = emnapiExternalMemory.intrinsics.isView(h) ? 1 : 0
   makeSetValue('result', 0, 'r', 'i8')
   return envObject.clearLastError()
 }
@@ -241,7 +262,8 @@ export function napi_is_dataview (env: napi_env, value: napi_value, result: Poin
   const h = emnapiCtx.jsValueFromNapiValue(value)!
   from64('result')
 
-  const r = h instanceof DataView ? 1 : 0
+  const intrinsics = emnapiExternalMemory.intrinsics
+  const r = intrinsics.isView(h) && intrinsics.typedArray.tag.call(h) === undefined ? 1 : 0
   makeSetValue('result', 0, 'r', 'i8')
   return envObject.clearLastError()
 }
@@ -285,16 +307,12 @@ export function napi_detach_arraybuffer (env: napi_env, arraybuffer: napi_value)
 
 /** @__sig ippp */
 export function napi_is_detached_arraybuffer (env: napi_env, arraybuffer: napi_value, result: Pointer<bool>): napi_status {
-  return $PREAMBLE!(env, (envObject) => {
-    $CHECK_ARG!(envObject, arraybuffer)
-    $CHECK_ARG!(envObject, result)
-    const h = emnapiCtx.jsValueFromNapiValue(arraybuffer)!
-    from64('result')
-    if (emnapiExternalMemory.isArrayBuffer(h) && emnapiExternalMemory.isDetachedArrayBuffer(h)) {
-      makeSetValue('result', 0, '1', 'i8')
-      return $GET_RETURN_STATUS!(envObject)
-    }
-    makeSetValue('result', 0, '0', 'i8')
-    return $GET_RETURN_STATUS!(envObject)
-  })
+  const envObject: Env = $CHECK_ENV_NOT_IN_GC!(env)
+  $CHECK_ARG!(envObject, arraybuffer)
+  $CHECK_ARG!(envObject, result)
+  const h = emnapiCtx.jsValueFromNapiValue(arraybuffer)!
+  from64('result')
+  const detached = emnapiExternalMemory.isArrayBuffer(h) && emnapiExternalMemory.isDetachedArrayBuffer(h)
+  makeSetValue('result', 0, 'detached ? 1 : 0', 'i8')
+  return envObject.clearLastError()
 }

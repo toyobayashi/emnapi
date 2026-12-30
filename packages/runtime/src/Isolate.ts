@@ -155,6 +155,9 @@ export class Isolate {
   }
 
   public createObjectTemplate (constructor: any) {
+    if (constructor instanceof FunctionTemplate) {
+      return new ObjectTemplate(this, Object, constructor)
+    }
     return new ObjectTemplate(this, constructor)
   }
 

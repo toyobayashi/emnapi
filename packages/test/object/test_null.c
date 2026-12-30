@@ -358,6 +358,23 @@ static napi_value GetPropertyNamesCoercionError(napi_env env,
   return exception;
 }
 
+static napi_value GetPrototypeCoercionStatus(napi_env env, napi_callback_info info) {
+  size_t argc = 1;
+  napi_value object;
+  napi_value unused;
+  NODE_API_CALL(env, napi_get_cb_info(env, info, &argc, &object, NULL, NULL));
+
+  napi_status status = napi_get_prototype(env, object, &unused);
+  bool pending;
+  NODE_API_CALL(env, napi_is_exception_pending(env, &pending));
+  NODE_API_ASSERT(env, pending, "Expected a pending coercion exception");
+  napi_value exception;
+  NODE_API_CALL(env, napi_get_and_clear_last_exception(env, &exception));
+  napi_value result;
+  NODE_API_CALL(env, napi_create_int32(env, status, &result));
+  return result;
+}
+
 static napi_value GetPrototype(napi_env env, napi_callback_info info) {
   napi_value return_value, proto;
 
@@ -401,6 +418,8 @@ void init_test_null(napi_env env, napi_value exports) {
     DECLARE_NODE_API_PROPERTY("getPropertyNamesCoercionError",
                               GetPropertyNamesCoercionError),
     DECLARE_NODE_API_PROPERTY("getPrototype", GetPrototype),
+    DECLARE_NODE_API_PROPERTY("getPrototypeCoercionStatus",
+                              GetPrototypeCoercionStatus),
   };
 
   NODE_API_CALL_RETURN_VOID(env, napi_create_object(env, &test_null));

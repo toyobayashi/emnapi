@@ -26,7 +26,7 @@ export const enum KeyConversionMode {
   kKeepNumbers
 }
 
-export function emnapiCreateFunction<F extends (...args: any[]) => any> (envObject: Env, utf8name: Pointer<const_char>, length: size_t, cb: napi_callback, data: void_p, prepareCall?: Parameters<Context['createFunction']>[5]): F {
+export function emnapiCreateFunction<F extends (...args: any[]) => any> (envObject: Env, utf8name: Pointer<const_char>, length: size_t, cb: napi_callback, data: void_p): F {
   from64('utf8name')
 
   const functionName = (!utf8name || !length) ? '' : (emnapiString.UTF8ToString(utf8name as number, length))
@@ -39,10 +39,10 @@ export function emnapiCreateFunction<F extends (...args: any[]) => any> (envObje
     dynamicExecution = true
   }
 
-  return emnapiCtx.createFunction(envObject, makeDynCall('ppp', 'cb'), data, functionName, dynamicExecution, prepareCall) as F
+  return emnapiCtx.createFunction(envObject, makeDynCall('ppp', 'cb'), data, functionName, dynamicExecution) as F
 }
 
-export function emnapiDefineProperty (envObject: Env, obj: object, propertyName: string | symbol, method: napi_callback, getter: napi_callback, setter: napi_callback, value: napi_value, attributes: number, data: void_p, instances?: WeakSet<object>): void {
+export function emnapiDefineProperty (envObject: Env, obj: object, propertyName: string | symbol, method: napi_callback, getter: napi_callback, setter: napi_callback, value: napi_value, attributes: number, data: void_p, signature?: Signature): void {
   if (getter || setter) {
     let localGetter: () => any
     let localSetter: (v: any) => void
@@ -60,14 +60,10 @@ export function emnapiDefineProperty (envObject: Env, obj: object, propertyName:
     }
     Object.defineProperty(obj, propertyName, desc)
   } else if (method) {
-    const localMethod = emnapiCreateFunction(envObject, 0, 0, method, data, instances
-      ? ({ thiz, newTarget }) => {
-          if (!newTarget && !instances.has(thiz)) throw new TypeError('Illegal invocation')
-        }
-      : undefined)
-    if (instances && typeof propertyName === 'string') {
-      emnapiCtx.features.setFunctionName?.(localMethod, propertyName)
-    }
+    const localMethod = signature
+      ? emnapiCtx.createFunctionTemplate(envObject, makeDynCall('ppp', 'method'), data,
+        typeof propertyName === 'string' ? propertyName : '', false, signature).getFunction()
+      : emnapiCreateFunction(envObject, 0, 0, method, data)
     const desc: PropertyDescriptor = {
       configurable: (attributes & napi_property_attributes.napi_configurable) !== 0,
       enumerable: (attributes & napi_property_attributes.napi_enumerable) !== 0,

@@ -28,7 +28,8 @@ export function napi_create_array_with_length (env: napi_env, length: size_t, re
   $CHECK_ARG!(envObject, result)
   from64('length')
   from64('result')
-  length = length >>> 0
+  // V8 Array::New takes a signed int and clamps negative lengths to zero.
+  length = Math.max(0, length | 0)
 
   const value = emnapiCtx.napiValueFromJsValue(new Array(length))
   makeSetValue('result', 0, 'value', '*')
@@ -151,11 +152,11 @@ export function napi_create_external_arraybuffer (
       throw emnapiCtx.createNotSupportWeakRefError('napi_create_external_arraybuffer', 'Parameter "finalize_cb" must be 0(NULL)')
     }
     const arrayBuffer = new ArrayBuffer(byte_length)
-    if (byte_length === 0) {
+    if (!external_data) {
       try {
         emnapiExternalMemory.detachArrayBuffer(arrayBuffer, true)
       } catch (_) {}
-    } else {
+    } else if (byte_length !== 0) {
       const u8arr = new Uint8Array(arrayBuffer)
       u8arr.set(emnapiExternalMemory.getHEAPU8().subarray(external_data as number, external_data as number + byte_length))
       emnapiExternalMemory.table.set(arrayBuffer, {
@@ -280,7 +281,7 @@ export function node_api_create_object_with_properties (
     ? emnapiCtx.jsValueFromNapiValue(prototype_or_null)
     : null
 
-  const properties: PropertyDescriptorMap = {}
+  const properties: PropertyDescriptorMap = Object.create(null)
 
   from64('property_names')
   from64('property_values')

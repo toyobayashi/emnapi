@@ -202,6 +202,9 @@ module.exports = load('object').then(test_object => {
 
     // Verify that untagged objects are rejected.
     assert.strictEqual(test_object.CheckTypeTag(0, {}), false)
+    assert.strictEqual(test_object.CheckTypeTag(0, 1), false)
+    assert.strictEqual(test_object.CheckTypeTag(0, Symbol('tag')), false)
+    assert.throws(() => test_object.CheckTypeTag(0, null), TypeError)
     assert.strictEqual(test_object.CheckTypeTag(1, {}), false)
     assert.strictEqual(test_object.CheckTypeTag(0, plainExternal), false)
     assert.strictEqual(test_object.CheckTypeTag(1, plainExternal), false)
@@ -383,6 +386,28 @@ module.exports = load('object').then(test_object => {
     assert.deepStrictEqual(test_object.GetPropertyNames(proxy), ['own', 'inherited', 'reported'])
   }
 
+
+  assert.strictEqual(test_object.TestFreeze(1), 1)
+  assert.strictEqual(test_object.TestSeal('abc'), 'abc')
+  assert.throws(() => test_object.TestFreeze(null), TypeError)
+  assert.throws(() => test_object.TestSeal(undefined), TypeError)
+  {
+    const readOnly = Object.freeze({ x: 1 })
+    const rejectsSet = new Proxy({}, { set: () => false })
+    for (const set of [test_object.Set, test_object.SetNamed]) {
+      assert.strictEqual(set(readOnly, 'x', 2), true)
+      assert.strictEqual(set(rejectsSet, 'x', 2), true)
+    }
+    assert.strictEqual(readOnly.x, 1)
+  }
+  
+  {
+    const proxy = new Proxy({ x: 1 }, {
+      getPrototypeOf () { throw new Error('An own-key lookup must not consult the prototype') }
+    })
+    assert.deepStrictEqual(test_object.GetOwnKeysKeepingNumbers(proxy), ['x'])
+  }
+
   // Verify that passing NULL to napi_set_property() results in the correct
   // error.
   assert.deepStrictEqual(test_object.TestSetProperty(), {
@@ -451,11 +476,31 @@ module.exports = load('object').then(test_object => {
   }
 
   {
+    const refused = new Proxy({}, { setPrototypeOf: () => false })
+    assert.strictEqual(test_object.TestSetPrototypeStatus(refused, {}), 9)
+    const throwing = new Proxy({}, {
+      setPrototypeOf () { throw new RangeError('setPrototypeOf trap') }
+    })
+    assert.strictEqual(test_object.TestSetPrototypeStatus(throwing, {}), 9)
+    assert.strictEqual(test_object.TestSetPrototypeStatus(Object.preventExtensions({}), {}), 9)
+    const object = {}
+    assert.strictEqual(test_object.TestSetPrototypeStatus(object, 1), 0)
+    assert.strictEqual(Object.getPrototypeOf(object), Object.prototype)
+  }
+
+  {
     const objectWithProperties = test_object.TestCreateObjectWithProperties();
     assert.strictEqual(typeof objectWithProperties, 'object');
     assert.strictEqual(objectWithProperties.name, 'Foo');
     assert.strictEqual(objectWithProperties.age, 42);
     assert.strictEqual(objectWithProperties.active, true);
+
+    const prototype = {}
+    const propertyValue = {}
+    const withProtoKey = test_object.TestCreateObjectWithProtoKey(prototype, propertyValue)
+    assert.strictEqual(Object.getPrototypeOf(withProtoKey), prototype)
+    assert.strictEqual(Object.hasOwn(withProtoKey, '__proto__'), true)
+    assert.strictEqual(withProtoKey.__proto__, propertyValue)
 
     const emptyObject = test_object.TestCreateObjectWithPropertiesEmpty();
     assert.strictEqual(typeof emptyObject, 'object');
@@ -467,4 +512,15 @@ module.exports = load('object').then(test_object => {
     assert.strictEqual(objectWithCustomPrototype.value, 42);
     assert.strictEqual(typeof objectWithCustomPrototype.test, 'function');
   }
+})
+
+
+module.exports = module.exports.then(async () => {
+  const first = await load('object')
+  const second = await load('object')
+  const value = {}
+  first.WrapMarker(value)
+  assert.strictEqual(second.UnwrapMarker(value), true)
+  assert.throws(() => second.WrapMarker(value), /Invalid argument/)
+  assert.strictEqual(second.CheckTypeTag(2, first.TypeTaggedInstance(2)), true)
 })

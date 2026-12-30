@@ -15,8 +15,14 @@ module.exports = load('constructor').then(TestConstructor => {
   assert.strictEqual(echo.name, 'echo')
   assert.throws(() => echo.call({}, 'hello'), /Illegal invocation/)
   assert.throws(() => Object.create(TestConstructor.prototype).echo('hello'), /Illegal invocation/)
+  assert.throws(() => echo.call(new Proxy(test_object, {}), 'hello'), /Illegal invocation/)
   class Subclass extends TestConstructor {}
   assert.strictEqual(new Subclass().echo('hello'), 'hello')
+  const detached = Object.setPrototypeOf(new TestConstructor(), null)
+  assert.strictEqual(echo.call(detached, 'hello'), 'hello')
+  const alternate = function Alternate () {}
+  assert.strictEqual(echo.call(Reflect.construct(TestConstructor, [], alternate), 'hello'), 'hello')
+  assert.throws(() => echo.call(Reflect.construct(alternate, [], TestConstructor), 'hello'), /Illegal invocation/)
 
   test_object.readwriteValue = 1
   assert.strictEqual(test_object.readwriteValue, 1)
