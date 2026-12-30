@@ -1,7 +1,7 @@
 import { ScopeStore } from './ScopeStore'
 import { HandleStore } from './Handle'
 import { TryCatch } from './TryCatch'
-import { FunctionTemplate, Signature } from './FunctionTemplate'
+import { FunctionTemplate, Signature, type FunctionTemplateOptions } from './FunctionTemplate'
 import { ObjectTemplate, setInternalField, getInternalField, getInternalFieldCount } from './ObjectTemplate'
 import { GlobalIdentityStore, Persistent, PersistentStore, type PersistentValueType } from './Persistent'
 import { detectFeatures, type Resolver, type Features } from './util'
@@ -174,20 +174,22 @@ export class Isolate {
   }
 
   public createFunctionTemplate (
-    callback: (info: napi_callback_info, v8FunctionCallback: Ptr) => Ptr,
+    callback: ((info: napi_callback_info, v8FunctionCallback: Ptr) => Ptr) | undefined,
     v8FunctionCallback: Ptr,
     data: any,
-    signature?: Signature
-  ) {
-    const functionTemplate = new FunctionTemplate(
-      this,
-      callback,
-      v8FunctionCallback,
-      data,
-      signature
-    )
+    signature?: Signature,
+    options?: FunctionTemplateOptions
+  ): FunctionTemplate {
+    return new FunctionTemplate(this, callback, v8FunctionCallback, data, signature, options)
+  }
 
-    return functionTemplate
+  public createFunction (
+    callback: ((info: napi_callback_info, v8FunctionCallback: Ptr) => Ptr) | undefined,
+    v8FunctionCallback: Ptr,
+    data: any,
+    options?: FunctionTemplateOptions
+  ): (...args: any[]) => any {
+    return this.createFunctionTemplate(callback, v8FunctionCallback, data, undefined, options).getFunction()
   }
   //#endregion
 

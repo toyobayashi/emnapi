@@ -1,3 +1,4 @@
+import type { Env } from './env'
 import type { Isolate } from './Isolate'
 import { ObjectTemplate, findHolder, type CallHandlerConfig } from './ObjectTemplate'
 import { Template } from './Template'
@@ -14,6 +15,19 @@ export class Signature {
 }
 
 /** @public */
+export interface FunctionTemplateOptions {
+  length?: number
+  /** V8 ConstructorBehavior: kThrow (0) or kAllow (1). */
+  constructorBehavior?: number
+  /** @internal */
+  env?: Env
+  /** @internal */
+  name?: string
+  /** @internal */
+  dynamicExecution?: boolean
+}
+
+/** @public */
 export class FunctionTemplate extends Template {
   public callback: ((info: napi_callback_info, v8FunctionCallback: Ptr) => Ptr) | undefined
   public v8FunctionCallback: Ptr
@@ -27,6 +41,10 @@ export class FunctionTemplate extends Template {
   private _cached: [((...args: any[]) => any) | undefined]
   private _instances: WeakSet<object> | undefined
   private _trackInstances: boolean
+  private readonly _env: Env | undefined
+  private readonly _length: number
+  private readonly _constructorBehavior: number | undefined
+  private readonly _dynamicExecution: boolean | undefined
 
   constructor (
     ctx: Isolate,
@@ -34,19 +52,24 @@ export class FunctionTemplate extends Template {
     v8FunctionCallback: Ptr,
     data: any,
     signature?: Signature,
-    private readonly _functionFactory?: (template: FunctionTemplate) => (...args: any[]) => any
+    options: FunctionTemplateOptions = {}
   ) {
     super(ctx)
     this.ctx = ctx
     this.callback = callback
     this.v8FunctionCallback = v8FunctionCallback
     this.data = data
-    this.className = undefined
+    this.className = options.name
     this.signature = signature
     this.callHandler = undefined
     this._cached = [undefined]
+    this._env = options.env
+    // V8 exposes the length through SharedFunctionInfo's uint16 field.
+    this._length = (options.length ?? 0) & 0xffff
+    this._constructorBehavior = options.constructorBehavior
+    this._dynamicExecution = options.dynamicExecution
     // A V8 API caller can create a signature after constructing instances.
-    this._trackInstances = !_functionFactory
+    this._trackInstances = !this._env
   }
 
   /** @internal */
@@ -61,8 +84,7 @@ export class FunctionTemplate extends Template {
     }
   }
 
-  /** @internal */
-  prepareCall (receiver: object, newTarget: Function | undefined): void {
+  private _prepareCall (receiver: object, newTarget: Function | undefined): void {
     if (newTarget !== undefined) {
       this.registerInstance(receiver)
       return
@@ -99,46 +121,29 @@ export class FunctionTemplate extends Template {
     if (this._cached[0]) {
       return this._cached[0]
     }
-    const fn = this._functionFactory ? this._functionFactory(this) : this._createV8Function()
-    if (typeof this.className === 'string') {
-      this.ctx.features.setFunctionName?.(fn, this.className)
-    }
-    if (this._prototypeTemplate) {
-      this._prototypeTemplate.applyToInstance(fn.prototype)
-    }
-    this._addPropertiesToInstance(fn)
-    this._cached[0] = fn
-    return fn
-  }
-
-  private _createV8Function () {
-    const template = this
-    const { ctx, callback, v8FunctionCallback, data, signature, _instanceTemplate } = this
-    const callHandler = this.callHandler
-    function _ (this: any) {
-      const newTarget = new.target
+    const { ctx, callback, v8FunctionCallback, data, signature, _instanceTemplate, callHandler, _env: env } = this
+    const invoke = (receiver: any, args: ArrayLike<any>, newTarget: Function | undefined) => {
+      const thiz = receiver == null ? ctx.features.getGlobalThis() : Object(receiver)
       if (newTarget === undefined || !_instanceTemplate) {
-        template.prepareCall(this, newTarget)
+        this._prepareCall(thiz, newTarget)
       }
-      const scope = ctx.openScope()
+      const scope = env ? env.ctx.openScope(env) : ctx.openScope()
       const callbackInfo = scope.callbackInfo
       let returnValue: any
       try {
         const callbackThis = _instanceTemplate && newTarget !== undefined
-          ? _instanceTemplate.applyToInstance(this)
-          : this
+          ? _instanceTemplate.applyToInstance(thiz)
+          : thiz
         callbackInfo.data = callHandler ? callHandler.data : data
-        callbackInfo.args = arguments
+        callbackInfo.args = args
         callbackInfo.thiz = callbackThis
-        callbackInfo.holder = signature ? callbackThis : (findHolder(callbackThis, _) || callbackThis)
-        callbackInfo.fn = _
+        if (!env && (callback || callHandler)) {
+          callbackInfo.holder = signature ? callbackThis : findHolder(callbackThis, fn)
+        }
+        callbackInfo.fn = fn
         callbackInfo.newTarget = newTarget
-        const ret = callHandler
-          ? callHandler.callbackWrap(ctx.getCurrentScope()!.id, callHandler.callback)
-          : callback
-            ? callback(ctx.getCurrentScope()!.id, v8FunctionCallback)
-            : 0
         if (callHandler) {
+          const ret = callHandler.callbackWrap(scope.id, callHandler.callback)
           const retNumber = typeof ret === 'bigint' ? Number(ret) : ret
           if (retNumber === 0) {
             returnValue = 0
@@ -150,17 +155,25 @@ export class FunctionTemplate extends Template {
                 : Number(ret) >> 1
               : value
           }
-        } else {
+        } else if (callback) {
+          const ret = callback(scope.id, v8FunctionCallback)
           returnValue = ret ? ctx.jsValueFromNapiValue(ret) : undefined
+        } else {
+          returnValue = callbackThis
         }
       } catch (err) {
         if (err !== 'unwind') {
+          if (env) throw err
           ctx.throwException(err)
         }
       } finally {
-        ctx.closeScope(scope)
+        if (env) {
+          env.ctx.closeScope(env, scope)
+        } else {
+          ctx.closeScope(scope)
+        }
       }
-      if (ctx.hasPendingException()) {
+      if (!env && ctx.hasPendingException()) {
         if (TryCatch.top) {
           TryCatch.top.setError(ctx.getAndClearLastException())
         } else {
@@ -169,6 +182,41 @@ export class FunctionTemplate extends Template {
       }
       return returnValue
     }
-    return _
+
+    const fn: (...args: any[]) => any = this._constructorBehavior === 0
+      ? { [''] (this: any) { return invoke(this, arguments, undefined) } }['']
+      : this._createNamedFunction(invoke) ?? function (this: any) {
+        return invoke(this, arguments, new.target)
+      }
+    if (typeof this.className === 'string') {
+      ctx.features.setFunctionName?.(fn, this.className)
+    }
+    if (this._length !== fn.length) {
+      Object.defineProperty(fn, 'length', { value: this._length, configurable: true })
+    }
+    if (this._prototypeTemplate && fn.prototype !== undefined) {
+      this._prototypeTemplate.applyToInstance(fn.prototype)
+    }
+    this._addPropertiesToInstance(fn)
+    this._cached[0] = fn
+    return fn
+  }
+
+  private _createNamedFunction (invoke: (receiver: any, args: ArrayLike<any>, newTarget: Function | undefined) => any): ((...args: any[]) => any) | undefined {
+    const name = this.className
+    const { features } = this.ctx
+    if (!this._dynamicExecution || !features.makeDynamicFunction || !name || !/^[_$a-zA-Z][_$a-zA-Z0-9]*$/.test(name)) {
+      return undefined
+    }
+    const invokeName = name.startsWith('$') ? '_invoke' : '$invoke'
+    try {
+      const makeWrapper = features.makeDynamicFunction(
+        invokeName,
+        `return function ${name}() { return ${invokeName}(this, arguments, new.target); };`
+      )
+      return makeWrapper(invoke)
+    } catch (_) {
+      return undefined
+    }
   }
 }

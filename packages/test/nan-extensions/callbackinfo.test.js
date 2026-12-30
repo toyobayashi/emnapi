@@ -62,5 +62,18 @@ module.exports = {
     assert.throws(() => signedInspect.call(Object.create(Thing.prototype)), /Illegal invocation/)
     assert.throws(() => signedInspect.call(new Proxy(thing, {})), /Illegal invocation/)
     assert.strictEqual(new signedInspect().construct, true)
+
+    assert.strictEqual(binding.templateOnlyCall.length, 2)
+    assert.strictEqual(binding.functionOnlyCall.length, 3)
+    for (const fn of [binding.templateOnlyCall, binding.functionOnlyCall]) {
+      const result = fn.call(receiver)
+      assert.strictEqual(result.this, receiver)
+      assert.strictEqual(result.data, 'non-constructor-data')
+      assert.strictEqual(Object.hasOwn(fn, 'prototype'), false)
+      assert.throws(() => new fn(), TypeError)
+    }
+    assert.strictEqual(binding.noCallback.length, 1)
+    assert.strictEqual(binding.noCallback.call(receiver), receiver)
+    assert.strictEqual(Object.getPrototypeOf(new binding.noCallback()), binding.noCallback.prototype)
   }
 }

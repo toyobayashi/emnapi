@@ -67,8 +67,8 @@ export function _v8_function_template_new (
 ): Pointer<unknown> {
   const jsCb = makeDynCall('ppp', 'callback')
   const tpl = emnapiCtx.isolate.createFunctionTemplate(
-    jsCb, cb, emnapiCtx.jsValueFromNapiValue(data),
-    emnapiCtx.jsValueFromNapiValue(signature)
+    cb ? jsCb : undefined, cb, emnapiCtx.jsValueFromNapiValue(data),
+    emnapiCtx.jsValueFromNapiValue(signature), { length, constructorBehavior: behavior }
   )
   return emnapiCtx.napiValueFromJsValue(tpl)
 }
@@ -87,10 +87,9 @@ export function _v8_function_new (
   side_effect_type: number
 ): Ptr {
   const jsCb = makeDynCall('ppp', 'callback')
-  const tpl = emnapiCtx.isolate.createFunctionTemplate(
-    jsCb, cb, emnapiCtx.jsValueFromNapiValue(data), undefined)
-  const func = tpl.getFunction()
-  Object.defineProperty(func, 'length', { value: length, configurable: true })
+  const func = emnapiCtx.isolate.createFunction(
+    cb ? jsCb : undefined, cb, emnapiCtx.jsValueFromNapiValue(data), { length, constructorBehavior: behavior }
+  )
   return emnapiCtx.napiValueFromJsValue(func)
 }
 

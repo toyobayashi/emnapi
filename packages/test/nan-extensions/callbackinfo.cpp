@@ -57,6 +57,20 @@ NAN_MODULE_INIT(Init) {
   Nan::Set(target, New("templatedThing").ToLocalChecked(),
            objectTemplate->NewInstance(context).ToLocalChecked()).Check();
 
+  auto inspectData = New("non-constructor-data").ToLocalChecked();
+  auto onlyCall = FunctionTemplate::New(
+      isolate, InspectCallback, inspectData, Local<Signature>(), 2,
+      ConstructorBehavior::kThrow);
+  Nan::Set(target, New("templateOnlyCall").ToLocalChecked(),
+           onlyCall->GetFunction(context).ToLocalChecked()).Check();
+  Nan::Set(target, New("functionOnlyCall").ToLocalChecked(),
+           Function::New(context, InspectCallback, inspectData, 3,
+                         ConstructorBehavior::kThrow).ToLocalChecked()).Check();
+  auto noCallback = FunctionTemplate::New(
+      isolate, nullptr, Local<Value>(), Local<Signature>(), 65537);
+  Nan::Set(target, New("noCallback").ToLocalChecked(),
+           noCallback->GetFunction(context).ToLocalChecked()).Check();
+
   Local<ObjectTemplate> callableTemplate = New<ObjectTemplate>();
   callableTemplate->SetCallAsFunctionHandler(
       InspectCallback, New("callable-data").ToLocalChecked());

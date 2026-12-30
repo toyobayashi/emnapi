@@ -15,8 +15,8 @@ export function _emnapi_create_function (utf8name: Pointer<const_char>, length: 
   } else {
     dynamicExecution = true
   }
-  const template = emnapiCtx.createFunctionTemplate(emnapiEnv, makeDynCall('ppp', 'cb'), data, name, dynamicExecution)
-  const value = emnapiCtx.napiValueFromJsValue(template.getFunction())
+  const fn = emnapiCtx.createFunction(emnapiEnv, makeDynCall('ppp', 'cb'), data, name, dynamicExecution)
+  const value = emnapiCtx.napiValueFromJsValue(fn)
   from64('result')
 
   makeSetValue('result', 0, 'value', '*')

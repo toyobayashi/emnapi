@@ -4,7 +4,7 @@ export { Env, NodeEnv, type IReferenceBinding, type EnvNativeBridge } from './en
 export { EmnapiError, NotSupportWeakRefError, NotSupportBufferError } from './errors'
 export { External, isExternal, getExternalValue } from './External'
 export { Finalizer } from './Finalizer'
-export { FunctionTemplate, Signature } from './FunctionTemplate'
+export { FunctionTemplate, Signature, type FunctionTemplateOptions } from './FunctionTemplate'
 export { Isolate, type IsolateOptions } from './Isolate'
 export { ObjectTemplate, getInternalField, setInternalField, type PropertyHandlerConfig, type CallHandlerConfig } from './ObjectTemplate'
 export { Private, setPrivate, hasPrivate, getPrivate, deletePrivate } from './Private'
