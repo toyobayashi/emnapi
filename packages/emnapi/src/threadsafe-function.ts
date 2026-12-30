@@ -1178,13 +1178,9 @@ export function napi_unref_threadsafe_function (env: napi_env, func: number): na
   const asyncRefAddress = func + emnapiTSFN.offset.async_ref
   const asyncRefOffset = asyncRefAddress >>> 2
   const arr = emnapiTSFN.u32(asyncRefAddress + 4)
-  const currentValue = Atomics.load(arr, asyncRefOffset)
-  if (currentValue > 0) {
-    Atomics.store(arr, asyncRefOffset, currentValue - 1)
-    if (currentValue === 1) {
-      __emnapi_runtime_keepalive_pop()
-      emnapiCtx.decreaseWaitingRequestCounter()
-    }
+  if (Atomics.exchange(arr, asyncRefOffset, 0)) {
+    __emnapi_runtime_keepalive_pop()
+    emnapiCtx.decreaseWaitingRequestCounter()
   }
   return napi_status.napi_ok
 }
@@ -1202,11 +1198,9 @@ export function napi_ref_threadsafe_function (env: napi_env, func: number): napi
   const asyncRefAddress = func + emnapiTSFN.offset.async_ref
   const asyncRefOffset = asyncRefAddress >>> 2
   const arr = emnapiTSFN.u32(asyncRefAddress + 4)
-  const currentValue = Atomics.load(arr, asyncRefOffset)
-  if (!currentValue) {
+  if (!Atomics.exchange(arr, asyncRefOffset, 1)) {
     __emnapi_runtime_keepalive_push()
     emnapiCtx.increaseWaitingRequestCounter()
   }
-  Atomics.store(arr, asyncRefOffset, currentValue + 1)
   return napi_status.napi_ok
 }

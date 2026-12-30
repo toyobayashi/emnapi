@@ -1,4 +1,5 @@
 import assert from 'assert'
+import { getDefaultContext } from '@emnapi/runtime'
 import { load } from '../util.mjs'
 
 function createWorker (source, options) {
@@ -169,6 +170,32 @@ async function tsfnMultiThreadCountRelease () {
   }
 }
 
+async function tsfnRefIdempotent () {
+  const run = await loadSmoke('tsfn_shutdown_ref_idempotent')
+  const context = getDefaultContext()
+  const increase = context.increaseWaitingRequestCounter
+  const decrease = context.decreaseWaitingRequestCounter
+  let increases = 0
+  let decreases = 0
+  context.increaseWaitingRequestCounter = function () {
+    increases++
+    return increase.call(this)
+  }
+  context.decreaseWaitingRequestCounter = function () {
+    decreases++
+    return decrease.call(this)
+  }
+  try {
+    run()
+    // Creation refs the TSFN once. Two more refs and one unref must balance it.
+    assert.strictEqual(increases, 1)
+    assert.strictEqual(decreases, 1)
+  } finally {
+    context.increaseWaitingRequestCounter = increase
+    context.decreaseWaitingRequestCounter = decrease
+  }
+}
+
 async function tsfnReentrantRelease () {
   const loadPromise = load('tsfn_shutdown_reentrant_release')
   const binding = await loadPromise
@@ -299,6 +326,7 @@ const equivalents = {
     await workerFailure('thread-safe function abort')
   },
   'tsfn_shutdown/multi_thread_count_release.test.js': tsfnMultiThreadCountRelease,
+  'tsfn_shutdown/ref_idempotent.test.js': tsfnRefIdempotent,
   'tsfn_shutdown/reentrant_release.test.js': tsfnReentrantRelease,
   'tsfn_shutdown/tsfn_shutdown.test.js': async () => {
     await loadSmoke('tsfn_shutdown')
