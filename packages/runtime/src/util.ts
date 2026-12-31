@@ -20,6 +20,7 @@ export interface Features {
     isPromise (value: unknown): boolean
     isProxy (value: unknown): boolean
   }
+  compileScript?: (source: string) => () => any
   makeDynamicFunction: ((...args: any[]) => Function) | undefined
   getGlobalThis: () => typeof globalThis
   setFunctionName: ((fn: Function, name: string) => void) | undefined
@@ -129,8 +130,22 @@ export function detectFeatures (features?: Partial<Features>): Features {
     hostTypes = getBuiltinModule?.('util')?.types
   } catch (_) {}
 
+  let compileScript: Features['compileScript']
+  if (typeof globalThis !== 'undefined' && getGlobalThis() === globalThis) {
+    try {
+      const Script = getBuiltinModule?.('vm')?.Script
+      if (typeof Script === 'function') {
+        compileScript = source => {
+          const script = new Script(source)
+          return () => script.runInThisContext()
+        }
+      }
+    } catch (_) {}
+  }
+
   const ret: Features = {
     hostTypes,
+    compileScript,
     makeDynamicFunction: (supportNewFunction
       ? (...args: any[]) => (new Function(...args))
       : undefined),

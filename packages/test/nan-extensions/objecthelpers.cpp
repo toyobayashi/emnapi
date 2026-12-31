@@ -3,6 +3,36 @@
 using namespace Nan;
 using namespace v8;
 
+NAN_METHOD(IsInvalidScriptEmpty) {
+  Nan::TryCatch try_catch;
+  auto script = Nan::CompileScript(New("let = =").ToLocalChecked());
+  info.GetReturnValue().Set(New(script.IsEmpty() && try_catch.HasCaught()));
+}
+
+NAN_METHOD(TryConvert) {
+  auto context = info.GetIsolate()->GetCurrentContext();
+  Local<Value> result;
+  int mode = info[0].As<Int32>()->Value();
+  Local<Value> value = info[1];
+  if (mode == 0) {
+    Local<Number> converted;
+    if (value->ToNumber(context).ToLocal(&converted)) result = converted;
+  } else if (mode == 1) {
+    Local<String> converted;
+    if (value->ToString(context).ToLocal(&converted)) result = converted;
+  } else if (mode == 2) {
+    Local<Object> converted;
+    if (value->ToObject(context).ToLocal(&converted)) result = converted;
+  } else if (mode == 3) {
+    Local<Integer> converted;
+    if (value->ToInteger(context).ToLocal(&converted)) result = converted;
+  } else {
+    Local<Uint32> converted;
+    if (value->ToArrayIndex(context).ToLocal(&converted)) result = converted;
+  }
+  if (!result.IsEmpty()) info.GetReturnValue().Set(result);
+}
+
 NAN_METHOD(DefineReadOnly) {
   Local<Object> object = To<Object>(info[0]).ToLocalChecked();
   DefineOwnProperty(object, New("locked").ToLocalChecked(),
@@ -75,6 +105,8 @@ NAN_METHOD(CallConstructor) {
 
 NAN_MODULE_INIT(Init) {
   SetMethod(target, "defineReadOnly", DefineReadOnly);
+  SetMethod(target, "isInvalidScriptEmpty", IsInvalidScriptEmpty);
+  SetMethod(target, "tryConvert", TryConvert);
   SetMethod(target, "inspect", Inspect);
   SetMethod(target, "inspectKeyKinds", InspectKeyKinds);
   SetMethod(target, "deleteKey", DeleteKey);

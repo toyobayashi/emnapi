@@ -5,9 +5,12 @@
 
 static napi_value GetFilename(napi_env env, napi_callback_info info) {
   const char* filename;
+  const char* again;
   napi_value result;
 
   NODE_API_CALL(env, node_api_get_module_file_name(env, &filename));
+  NODE_API_CALL(env, node_api_get_module_file_name(env, &again));
+  NODE_API_ASSERT(env, again == filename, "Filename storage must belong to the environment");
   NODE_API_CALL(env,
       napi_create_string_utf8(env, filename, NAPI_AUTO_LENGTH, &result));
 

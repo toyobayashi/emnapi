@@ -244,7 +244,8 @@ export function napi_is_typedarray (env: napi_env, value: napi_value, result: Po
   const h = emnapiCtx.jsValueFromNapiValue(value)!
   from64('result')
 
-  const r = (ArrayBuffer.isView(h)) && !(h instanceof DataView) ? 1 : 0
+  const intrinsics = emnapiExternalMemory.intrinsics
+  const r = intrinsics.isView(h) && intrinsics.typedArray.tag.call(h) !== undefined ? 1 : 0
   makeSetValue('result', 0, 'r', 'i8')
   return envObject.clearLastError()
 }
@@ -257,8 +258,7 @@ export function napi_is_buffer (env: napi_env, value: napi_value, result: Pointe
   const h = emnapiCtx.jsValueFromNapiValue(value)!
   from64('result')
 
-  const Buffer = emnapiCtx.features.Buffer
-  const r = (ArrayBuffer.isView(h) || (typeof Buffer === 'function' && Buffer.isBuffer(h))) ? 1 : 0
+  const r = emnapiExternalMemory.intrinsics.isView(h) ? 1 : 0
   makeSetValue('result', 0, 'r', 'i8')
   return envObject.clearLastError()
 }
@@ -271,7 +271,8 @@ export function napi_is_dataview (env: napi_env, value: napi_value, result: Poin
   const h = emnapiCtx.jsValueFromNapiValue(value)!
   from64('result')
 
-  const r = h instanceof DataView ? 1 : 0
+  const intrinsics = emnapiExternalMemory.intrinsics
+  const r = intrinsics.isView(h) && intrinsics.typedArray.tag.call(h) === undefined ? 1 : 0
   makeSetValue('result', 0, 'r', 'i8')
   return envObject.clearLastError()
 }

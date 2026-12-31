@@ -36,9 +36,10 @@ module.exports = load('make_callback', { nodeBinding: require('@emnapi/node-bind
     common.mustCall(myMultiArgFunc), 1, 2, 3), 42)
 
   assert.throws(() => makeCallback(resource, null, common.mustNotCall()), TypeError)
-  assert.throws(() => makeCallback(null, resource, common.mustNotCall()))
+  assert.throws(() => makeCallback(null, resource, common.mustNotCall()), /An object was expected/)
+  assert.throws(() => makeCallback(undefined, resource, common.mustNotCall()), /An object was expected/)
 
-  assert.strictEqual(makeCallback(undefined, resource, common.mustCall(function (value) {
+  assert.strictEqual(binding.makeCallbackWithoutContext(resource, common.mustCall(function (value) {
     assert.strictEqual(this, resource)
     return value
   }), 42), 42)

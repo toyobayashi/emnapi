@@ -1,7 +1,7 @@
 /* eslint-disable @stylistic/indent */
 
-import { wasmMemory } from 'emscripten:runtime'
-import { makeSetValue, from64, makeGetValue } from 'emscripten:parse-tools'
+import { wasmMemory, _malloc, _free } from 'emscripten:runtime'
+import { makeSetValue, from64, makeGetValue, to64 } from 'emscripten:parse-tools'
 import { emnapiCtx, emnapiEnv } from 'emnapi:shared'
 import { $CHECK_NEW_STRING_ARGS } from './macro'
 
@@ -10,6 +10,8 @@ export interface Decoder {
 }
 
 /**
+ * @__deps malloc
+ * @__deps free
  * @__postset
  * ```
  * emnapiString.init();
@@ -208,6 +210,20 @@ export var emnapiString = {
     }
     HEAPU8[outIdx] = 0
     return outIdx - startIdx
+  },
+  allocateUTF8 (str: string): number {
+    const size = emnapiString.lengthBytesUTF8(str) + 1
+    let address = _malloc(to64('size')) as number
+    from64('address')
+    if (!address) return 0
+
+    try {
+      emnapiString.stringToUTF8(str, address, size)
+      return address
+    } catch (err) {
+      _free(to64('address'))
+      throw err
+    }
   },
   UTF16ToString (ptr: number, length: number): string {
     if (!ptr || !length) return ''

@@ -18,6 +18,13 @@ module.exports = loadPromise.then(test_dataview => {
             `Expect ${theDataview} to be a DataView`)
   }
 
+  {
+    const view = new DataView(new ArrayBuffer(8))
+    Object.setPrototypeOf(view, null)
+    const cloned = test_dataview.CreateDataViewFromJSDataView(view)
+    assert.strictEqual(cloned.byteLength, 8)
+  }
+
   // Test for creating dataview with SharedArrayBuffer
   {
     const buffer = new SharedArrayBuffer(128)
@@ -44,6 +51,24 @@ module.exports = loadPromise.then(test_dataview => {
     assert.throws(() => {
       test_dataview.CreateDataView(buffer, 10, 200)
     }, RangeError)
+  }
+
+  if (typeof ArrayBuffer.prototype.transfer === 'function') {
+    const buffer = new ArrayBuffer(8)
+    const view = new DataView(buffer, 2, 4)
+    assert.deepStrictEqual(test_dataview.GetInfo(view), [4, 2, true, buffer])
+    buffer.transfer()
+    assert.deepStrictEqual(test_dataview.GetInfo(view), [0, 0, false, buffer])
+  }
+
+  if (typeof ArrayBuffer.prototype.resize === 'function') {
+    const buffer = new ArrayBuffer(8, { maxByteLength: 16 })
+    const view = new DataView(buffer, 4, 4)
+    buffer.resize(2)
+    const [length, , hasData, backing] = test_dataview.GetInfo(view)
+    assert.strictEqual(length, 0)
+    assert.strictEqual(hasData, true)
+    assert.strictEqual(backing, buffer)
   }
 
   if (loadPromise.Module && loadPromise.Module.wasmMemory) {
