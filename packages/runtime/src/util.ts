@@ -15,6 +15,11 @@ export interface Resolver<T> {
 }
 
 export interface Features {
+  hostTypes?: {
+    isNativeError (value: unknown): boolean
+    isPromise (value: unknown): boolean
+    isProxy (value: unknown): boolean
+  }
   compileScript?: (source: string) => () => any
   makeDynamicFunction: ((...args: any[]) => Function) | undefined
   getGlobalThis: () => typeof globalThis
@@ -120,6 +125,11 @@ export function detectFeatures (features?: Partial<Features>): Features {
 
   const getBuiltinModule: (id: string) => any = getGlobalThis?.().process?.getBuiltinModule ?? _require
 
+  let hostTypes: Features['hostTypes']
+  try {
+    hostTypes = getBuiltinModule?.('util')?.types
+  } catch (_) {}
+
   let compileScript: Features['compileScript']
   if (typeof globalThis !== 'undefined' && getGlobalThis() === globalThis) {
     try {
@@ -134,6 +144,7 @@ export function detectFeatures (features?: Partial<Features>): Features {
   }
 
   const ret: Features = {
+    hostTypes,
     compileScript,
     makeDynamicFunction: (supportNewFunction
       ? (...args: any[]) => (new Function(...args))

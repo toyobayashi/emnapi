@@ -166,7 +166,14 @@ export function napi_is_array (env: napi_env, value: napi_value, result: Pointer
   const jsValue = emnapiCtx.jsValueFromNapiValue(value)!
   from64('result')
 
-  const r = Array.isArray(jsValue) ? 1 : 0
+  let r = 0
+  if (!emnapiCtx.features.hostTypes?.isProxy(jsValue)) {
+    try {
+      r = Array.isArray(jsValue) ? 1 : 0
+    } catch (_) {
+      // Array.isArray throws on a revoked Proxy without a host brand check.
+    }
+  }
   makeSetValue('result', 0, 'r', 'i8')
   return envObject.clearLastError()
 }
@@ -222,7 +229,9 @@ export function napi_is_error (env: napi_env, value: napi_value, result: Pointer
   const val = emnapiCtx.jsValueFromNapiValue(value)!
   from64('result')
 
-  const r = (val instanceof Error) ? 1 : 0
+  const isError = emnapiCtx.features.hostTypes?.isNativeError ??
+    (Error as ErrorConstructor & { isError?: (value: unknown) => boolean }).isError
+  const r = (isError ? isError(val) : val instanceof Error) ? 1 : 0
   makeSetValue('result', 0, 'r', 'i8')
   return envObject.clearLastError()
 }
