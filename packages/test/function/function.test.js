@@ -72,6 +72,11 @@ module.exports = loadPromise.then(async test_function => {
 
   assert.strictEqual(test_function.TestCreateFunctionKeyword().name, 'catch')
 
+  // Compare with the runtime's ordinary non-strict function shape.
+  const ordinary = Function('return function () {}')()
+  const unnamed = test_function.createNamedCallable('', false)
+  assert.deepStrictEqual(Reflect.ownKeys(unnamed), Reflect.ownKeys(ordinary))
+
   for (const name of [
     'data', 'withScope', 'envObject', 'callbackWrapper', 'callback', 'arguments',
     '$data', '_data', '__proto__', 'class', '', 'two words', 'dash-name', '1st', '"quoted"\n',
